@@ -48,16 +48,24 @@ Agentrib 让人类与 AI Agent 按游戏工作室的分工协作。**人类担�
 
 在 Runner 上安装并登录所需的 CLI，再从「工作流编辑 → 执行方式」为步骤选择 Agent。执行机器卡片会显示 CLI 状态和能查询到的额度。额度未知时，可以手动发起一次短模型请求测试可用性。
 
+### 不开源
+
 | Agent | CLI | Agent | CLI |
 | --- | --- | --- | --- |
 | Claude Code | `claude` | OpenAI Codex | `codex` |
-| OpenCode | `opencode` | OpenClaw | `openclaw` |
-| Hermes | `hermes` | Pi | `pi` |
-| Antigravity | `agy` | CodeBuddy | `codebuddy` |
-| Grok | `grok` | Kimi | `kimi` |
-| Qoder CLI | `qodercli` / `qoder` | Qoder CN | `qoderclicn` / `qodercn` |
-| DeepSeek Harness | `dsh` | Oh-My-Pi | `omp` |
+| Antigravity | `agy` | Grok | `grok` |
+| CodeBuddy | `codebuddy` | Kimi | `kimi` |
+| Qoder CN | `qoderclicn` / `qodercn` | DeepSeek Harness | `dsh` |
 | MiniMax Code | `mcode` | ZCode | `zcode` |
+| Trae | `trae` |  |  |
+
+### 开源
+
+| Agent | CLI | Agent | CLI |
+| --- | --- | --- | --- |
+| OpenCode | `opencode` | Oh-My-Pi | `omp` |
+| OpenClaw | `openclaw` | Hermes | `hermes` |
+| Pi | `pi` |  |  |
 
 ## 项目架构
 

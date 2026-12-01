@@ -13,7 +13,7 @@
   <link rel="canonical" href="https://www.agentrib.com/">
   <link rel="icon" href="./favicon.svg" type="image/svg+xml">
   <style>
-    .agent-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,245px),1fr));gap:0 24px;list-style:none;padding:0;margin:24px 0 0}.agent-list li{display:flex;align-items:baseline;justify-content:space-between;gap:12px;border-bottom:1px solid var(--line);padding:10px 0}.agent-list code{color:var(--muted);font-size:13px;white-space:nowrap}
+    .agent-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,245px),1fr));gap:0 24px;list-style:none;padding:0;margin:24px 0 0}.agent-list li{display:flex;align-items:baseline;justify-content:space-between;gap:12px;border-bottom:1px solid var(--line);padding:10px 0}.agent-list code{color:var(--muted);font-size:13px;white-space:nowrap}.agent-group-title{font-size:13px;font-weight:650;letter-spacing:.1em;color:var(--mint);margin:28px 0 0}.agent-group-title+.agent-list{margin-top:14px}
     .engine-list {
       display: grid;
       grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -412,23 +412,27 @@
         <p class="eyebrow reveal">Agent 生态</p>
         <h2 id="agents-title" class="reveal">支持的 Agent CLI</h2>
         <p class="lead">在执行机器上安装并登录所需的 CLI。控制台会显示每台 Runner 检测到的 Agent。</p>
+        <h3 class="agent-group-title">不开源</h3>
         <ul class="agent-list">
           <li>Claude Code <code>claude</code></li>
           <li>OpenAI Codex <code>codex</code></li>
+          <li>Antigravity <code>agy</code></li>
+          <li>Grok <code>grok</code></li>
+          <li>CodeBuddy <code>codebuddy</code></li>
+          <li>Kimi <code>kimi</code></li>
+          <li>Qoder CN <code>qoderclicn</code></li>
+          <li>DeepSeek Harness <code>dsh</code></li>
+          <li>MiniMax Code <code>mcode</code></li>
+          <li>ZCode <code>zcode</code></li>
+          <li>Trae <code>trae</code></li>
+        </ul>
+        <h3 class="agent-group-title">开源</h3>
+        <ul class="agent-list">
           <li>OpenCode <code>opencode</code></li>
+          <li>Oh-My-Pi <code>omp</code></li>
           <li>OpenClaw <code>openclaw</code></li>
           <li>Hermes <code>hermes</code></li>
           <li>Pi <code>pi</code></li>
-          <li>Antigravity <code>agy</code></li>
-          <li>CodeBuddy <code>codebuddy</code></li>
-          <li>Grok <code>grok</code></li>
-          <li>Kimi <code>kimi</code></li>
-          <li>Qoder CLI <code>qodercli</code></li>
-          <li>Qoder CN <code>qoderclicn</code></li>
-          <li>DeepSeek Harness <code>dsh</code></li>
-          <li>Oh-My-Pi <code>omp</code></li>
-          <li>MiniMax Code <code>mcode</code></li>
-          <li>ZCode <code>zcode</code></li>
         </ul>
       </div>
     </section>
