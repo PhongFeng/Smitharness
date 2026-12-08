@@ -371,7 +371,7 @@ export default function Console() {
   const now = Date.now();
 
   return <>
-    <header><div className="frame header"><a className="brand" href="/"><BrandMark height={20} /><span className="brand-name">Agent<span>rib</span></span></a><span className="header-sub">游戏制作控制台</span>
+    <header><div className="frame header"><a className="brand" href="/"><BrandMark height={20} /><span className="brand-name">Smith<span>arness</span></span></a><span className="header-sub">游戏制作控制台</span>
       {token ? <button className="text-button" onClick={logOut}>退出</button> :
         <button className="text-button" disabled={busy} onClick={() => { setShowLogin(!showLogin); setInputToken(''); setNotice(''); }}>
           {showLogin ? '返回只读概览' : '操作员登录'}
