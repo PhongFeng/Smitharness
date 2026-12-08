@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/PhongFeng/Agentrib/internal/protocol"
+	"github.com/PhongFeng/Smitharness/internal/protocol"
 )
 
 type checkBackend func(context.Context, string, string, bool, Emit) error

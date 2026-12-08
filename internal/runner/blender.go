@@ -5,10 +5,10 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/PhongFeng/Agentrib/internal/protocol"
+	"github.com/PhongFeng/Smitharness/internal/protocol"
 )
 
-const blenderMCPName = "agentrib_blender"
+const blenderMCPName = "smitharness_blender"
 
 func (s mcpServers) prompt() string {
 	var prompt string
@@ -16,7 +16,7 @@ func (s mcpServers) prompt() string {
 		prompt += godotMCPPrompt
 	}
 	if _, ok := s[blenderMCPName]; ok {
-		prompt += "\nFor 3D game assets, use agentrib_blender.create_model to export a GLB under assets/models in this worktree. Reference the exported asset from the game when appropriate."
+		prompt += "\nFor 3D game assets, use smitharness_blender.create_model to export a GLB under assets/models in this worktree. Reference the exported asset from the game when appropriate."
 	}
 	return prompt
 }

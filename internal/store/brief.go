@@ -5,7 +5,7 @@ import (
 	"errors"
 	"slices"
 
-	"github.com/PhongFeng/Agentrib/internal/protocol"
+	"github.com/PhongFeng/Smitharness/internal/protocol"
 )
 
 var ErrBriefUnavailable = errors.New("执行机器尚未启用产品 Agent 对话")

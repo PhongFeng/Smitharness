@@ -1,7 +1,7 @@
 __pycache__/
 *.sqlite3*
 .env
-.agentrib/
+.smitharness/
 node_modules/
 .next/
 out/

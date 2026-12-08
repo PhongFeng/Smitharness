@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/PhongFeng/Agentrib/internal/protocol"
+	"github.com/PhongFeng/Smitharness/internal/protocol"
 )
 
 type qaTestBackend string
@@ -51,7 +51,7 @@ func TestProductionWorktreeIncludesBothInputsAndChecksQA(t *testing.T) {
 			t.Fatal(err)
 		}
 		runGit("add", "--", name)
-		runGit("-c", "user.name=Agentrib", "-c", "user.email=agentrib@localhost", "-c", "commit.gpgsign=false", "commit", "-m", name)
+		runGit("-c", "user.name=Smitharness", "-c", "user.email=smitharness@localhost", "-c", "commit.gpgsign=false", "commit", "-m", name)
 		return runGit("rev-parse", "HEAD")
 	}
 	art := asset("art.txt")

@@ -4,7 +4,7 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/PhongFeng/Agentrib/internal/store"
+	"github.com/PhongFeng/Smitharness/internal/store"
 )
 
 func (a *API) agentChecks(w http.ResponseWriter, r *http.Request) {

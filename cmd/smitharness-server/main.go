@@ -12,8 +12,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/PhongFeng/Agentrib/internal/control"
-	"github.com/PhongFeng/Agentrib/internal/store"
+	"github.com/PhongFeng/Smitharness/internal/control"
+	"github.com/PhongFeng/Smitharness/internal/store"
 )
 
 func main() {
@@ -24,25 +24,25 @@ func main() {
 }
 
 func run() error {
-	database := os.Getenv("AGENTRIB_DATABASE_URL")
-	operator := strings.TrimSpace(os.Getenv("AGENTRIB_OPERATOR_TOKEN"))
+	database := os.Getenv("SMITHARNESS_DATABASE_URL")
+	operator := strings.TrimSpace(os.Getenv("SMITHARNESS_OPERATOR_TOKEN"))
 	if database == "" || len(operator) < 32 {
-		return errors.New("set AGENTRIB_DATABASE_URL and a 32+ character AGENTRIB_OPERATOR_TOKEN")
+		return errors.New("set SMITHARNESS_DATABASE_URL and a 32+ character SMITHARNESS_OPERATOR_TOKEN")
 	}
-	playOrigin := strings.TrimRight(strings.TrimSpace(os.Getenv("AGENTRIB_PLAY_ORIGIN")), "/")
+	playOrigin := strings.TrimRight(strings.TrimSpace(os.Getenv("SMITHARNESS_PLAY_ORIGIN")), "/")
 	if playOrigin != "" {
 		u, err := url.Parse(playOrigin)
 		if err != nil || u.Scheme != "https" || u.Hostname() == "" || playOrigin != "https://"+u.Host {
-			return errors.New("AGENTRIB_PLAY_ORIGIN must be a separate HTTPS origin")
+			return errors.New("SMITHARNESS_PLAY_ORIGIN must be a separate HTTPS origin")
 		}
 	}
-	addr := os.Getenv("AGENTRIB_LISTEN")
+	addr := os.Getenv("SMITHARNESS_LISTEN")
 	if addr == "" {
 		addr = "127.0.0.1:8765"
 	}
-	artifacts := os.Getenv("AGENTRIB_ARTIFACTS")
+	artifacts := os.Getenv("SMITHARNESS_ARTIFACTS")
 	if artifacts == "" {
-		artifacts = ".agentrib/artifacts"
+		artifacts = ".smitharness/artifacts"
 	}
 	if err := os.MkdirAll(artifacts, 0700); err != nil {
 		return err

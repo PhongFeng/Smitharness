@@ -108,7 +108,7 @@ func (q QoderCN) Execute(ctx context.Context, directory, prompt string, readOnly
 
 func (m MiniMaxCode) Execute(ctx context.Context, directory, prompt string, readOnly bool, emit Emit) (err error) {
 	if readOnly {
-		return errors.New("MiniMax Code does not support read-only Agentrib steps")
+		return errors.New("MiniMax Code does not support read-only Smitharness steps")
 	}
 	if len(m.mcp) > 0 {
 		cleanup, setupErr := m.mcp.miniMaxConfig(directory)
@@ -177,7 +177,7 @@ func command(ctx context.Context, dir, name string, args ...string) *exec.Cmd {
 	cmd.Dir = dir
 	cmd.WaitDelay = 4 * time.Second
 	cmd.Env = slices.DeleteFunc(cmd.Environ(), func(v string) bool {
-		return strings.HasPrefix(strings.ToUpper(v), "AGENTRIB_")
+		return strings.HasPrefix(strings.ToUpper(v), "SMITHARNESS_")
 	})
 	isolate(cmd)
 	return cmd

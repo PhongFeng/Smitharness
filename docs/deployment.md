@@ -2,19 +2,19 @@
 
 ## 服务器
 
-1. 准备 Go 1.22+、PostgreSQL、Node.js 20.9+、pnpm 和启用 HTTPS 的 Nginx。运行 `go build -o agentrib-server ./cmd/agentrib-server`，并在 `web` 目录执行 `pnpm install --frozen-lockfile`、`pnpm build`。
-2. 建立系统账户 `agentrib` 和由同名 PostgreSQL 角色拥有的数据库 `agentrib`。示例使用本机 Unix socket 和 peer 认证。
-3. 将二进制安装到 `/opt/agentrib/bin/agentrib-server`。建立仅 root 可读的 `/etc/agentrib/server.env`，设置 `AGENTRIB_DATABASE_URL=postgresql:///agentrib?host=/var/run/postgresql&user=agentrib` 和随机的 `AGENTRIB_OPERATOR_TOKEN`（至少 32 个字符）。
-4. 将 `deploy/agentrib.service` 安装为 systemd 服务并启动。Ubuntu 上也可以执行 `sudo bash deploy/install-linux.sh /absolute/path/agentrib-server` 完成账户、配置和服务安装。将 `web/out/` 的内容作为网站根目录下的 `console/` 发布，在 TLS 虚拟主机中包含 `deploy/nginx.conf`（安装脚本写到 `/etc/nginx/snippets/agentrib.conf`），执行 `nginx -t` 后重新加载。
+1. 准备 Go 1.22+、PostgreSQL、Node.js 20.9+、pnpm 和启用 HTTPS 的 Nginx。运行 `go build -o smitharness-server ./cmd/smitharness-server`，并在 `web` 目录执行 `pnpm install --frozen-lockfile`、`pnpm build`。
+2. 建立系统账户 `smitharness` 和由同名 PostgreSQL 角色拥有的数据库 `smitharness`。示例使用本机 Unix socket 和 peer 认证。
+3. 将二进制安装到 `/opt/smitharness/bin/smitharness-server`。建立仅 root 可读的 `/etc/smitharness/server.env`，设置 `SMITHARNESS_DATABASE_URL=postgresql:///smitharness?host=/var/run/postgresql&user=smitharness` 和随机的 `SMITHARNESS_OPERATOR_TOKEN`（至少 32 个字符）。
+4. 将 `deploy/smitharness.service` 安装为 systemd 服务并启动。Ubuntu 上也可以执行 `sudo bash deploy/install-linux.sh /absolute/path/smitharness-server` 完成账户、配置和服务安装。将 `web/out/` 的内容作为网站根目录下的 `console/` 发布，在 TLS 虚拟主机中包含 `deploy/nginx.conf`（安装脚本写到 `/etc/nginx/snippets/smitharness.conf`），执行 `nginx -t` 后重新加载。
 5. 检查 `/healthz` 返回 `{"status":"ok"}`。打开 `/console/` 可直接查看只读概览。匿名接口 `GET /api/v1/public/overview` 公开机器在线数与总数、项目数，以及最近 10 条未归档制作的项目名称、创建时间和状态。简报、日志、工作区路径和产物仍需授权。点击「操作员登录」并输入令牌后即可进入制作工作台。
 
-在线试玩需要单独的 HTTPS 来源。将其完整地址配置到服务端 `AGENTRIB_PLAY_ORIGIN`，并只在该来源的 TLS 虚拟主机中包含 `deploy/nginx-play.conf`。工作台及其 API 通过原来的来源提供。生产环境在 `www.agentrib.com` 提供工作台，在 `agentrib.com/play/` 提供试玩。授权绑定到具体 CI 产物，有效期为两小时。
+在线试玩需要单独的 HTTPS 来源。将其完整地址配置到服务端 `SMITHARNESS_PLAY_ORIGIN`，并只在该来源的 TLS 虚拟主机中包含 `deploy/nginx-play.conf`。工作台及其 API 通过原来的来源提供。生产环境在 `smitharness.agentrib.com` 提供工作台，在 `play.smitharness.agentrib.com/play/` 提供试玩。授权绑定到具体 CI 产物，有效期为两小时。
 
 ## Mac 执行机器
 
-1. 安装 Git 和项目所选的引擎。Godot 项目需要 Godot 4 和对应的 Web 导出模板。在执行机器上安装并登录工作流所用的 Agent CLI。Go Runner 可以在服务器用 `GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go build -o agentrib-runner ./cmd/agentrib-runner` 构建。
+1. 安装 Git 和项目所选的引擎。Godot 项目需要 Godot 4 和对应的 Web 导出模板。在执行机器上安装并登录工作流所用的 Agent CLI。Go Runner 可以在服务器用 `GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go build -o smitharness-runner ./cmd/smitharness-runner` 构建。
 2. 制作工作台使用一台执行机器。首次部署时，用操作员令牌向 `POST /api/v1/machines` 提交 `{"name":"Mac mini"}`，将响应中的 Runner 令牌 `token` 保存到执行机器上的受限文件，权限 `0600`。已有 Runner 可沿用原令牌。将 `deploy/runner.example.json` 复制到执行机器并按实际路径调整。已有 Godot Git 仓库通过配置中的 `projects` 登记，使用各自的无界面 GDScript 测试入口。需要 Web 包时还应提交预设。升级时先启动新版服务端，再替换 Runner。
-3. 在 `commands` 内填写各 CLI 的绝对路径，以便后台 Runner 找到它们。需要通过本机代理访问控制面时，在 Runner 配置中设置 `https_proxy`。使用 `agentrib-runner -config /absolute/path/runner.json -check` 检查可用命令，再去掉 `-check` 启动并在网页观察心跳。常驻部署可将 `deploy/com.agentrib.runner.plist` 中的 `__STATE__` 替换为配置目录的绝对路径，放入用户的 `~/Library/LaunchAgents/`，从当前用户会话用 `launchctl bootstrap` 加载。
+3. 在 `commands` 内填写各 CLI 的绝对路径，以便后台 Runner 找到它们。需要通过本机代理访问控制面时，在 Runner 配置中设置 `https_proxy`。使用 `smitharness-runner -config /absolute/path/runner.json -check` 检查可用命令，再去掉 `-check` 启动并在网页观察心跳。常驻部署可将 `deploy/com.smitharness.runner.plist` 中的 `__STATE__` 替换为配置目录的绝对路径，放入用户的 `~/Library/LaunchAgents/`，从当前用户会话用 `launchctl bootstrap` 加载。
 4. 在「游戏项目」中选择已有项目，或创建新的 Godot 项目。Runner 会在 `<state>/projects/<项目标识>` 初始化独立的 Git 仓库，写入初始提交和基础 Godot 测试。该目录应随 Runner 状态一起备份。
 5. 从游戏模板创建工作流，为每个 Agent 步骤分配执行者并填写简报。Runner 执行首个步骤时记录选中项目当前的 `HEAD`，并从该提交创建独立的 Git worktree。本地未提交的改动保留在原工作目录。后续步骤可以接续工作流中指定的上游提交。导出包可以从运行详情下载。
 
@@ -47,21 +47,21 @@ DeepSeek Harness 使用支持 `--profile headless` 的版本。使用 DeepSeek �
 在执行机器为 Runner 准备 Blender 4.5 LTS 和独立的 Python 3.12 环境。以下命令从仓库根目录运行。上游包同时包含 MCP 服务和匹配版本的 Blender 插件。[Blender MCP 上游说明](https://github.com/ahujasid/mcp-for-blender)
 
 ```sh
-tool="$HOME/.agentrib/tools/blender"
+tool="$HOME/.smitharness/tools/blender"
 mkdir -p "$tool"
 uv venv --python 3.12 "$tool/env"
 uv pip install --python "$tool/env/bin/python" 'mcp-for-blender==2.3.1'
 cp deploy/blender_mcp.py "$tool/adapter.py"
 "$tool/env/bin/mcp-for-blender" install-addon
-cat > "$tool/agentrib-blender" <<'SH'
+cat > "$tool/smitharness-blender" <<'SH'
 #!/bin/sh
 tool_dir=$(dirname "$0")
 exec "$tool_dir/env/bin/python" -I "$tool_dir/adapter.py" "$@"
 SH
-chmod +x "$tool/agentrib-blender"
+chmod +x "$tool/smitharness-blender"
 ```
 
-在 Blender 的插件设置启用 MCP for Blender，打开 3D 视图的 MCP 面板并确认服务已启动。保持 Blender 在执行机器的图形会话中运行。插件默认监听本机端口 9876；部署独立 Blender 实例时，可在启动脚本设置 `BLENDER_PORT` 与插件端口一致。在 Runner 配置的 `commands["blender-mcp"]` 填入 `agentrib-blender` 的绝对路径，执行 `agentrib-blender --check` 验证服务与插件能读取 Blender 版本。Runner 每分钟重新探测，工作台「执行机器 → 工具」显示最近连接结果和可用 Agent。
+在 Blender 的插件设置启用 MCP for Blender，打开 3D 视图的 MCP 面板并确认服务已启动。保持 Blender 在执行机器的图形会话中运行。插件默认监听本机端口 9876；部署独立 Blender 实例时，可在启动脚本设置 `BLENDER_PORT` 与插件端口一致。在 Runner 配置的 `commands["blender-mcp"]` 填入 `smitharness-blender` 的绝对路径，执行 `smitharness-blender --check` 验证服务与插件能读取 Blender 版本。Runner 每分钟重新探测，工作台「执行机器 → 工具」显示最近连接结果和可用 Agent。
 
 美术、开发及相应返工步骤可使用 Codex、Qoder CN 或 MiniMax Code。简报可写「用 Blender 制作一个低多边形宝箱，在游戏场景中引用它」。Agent 的 `create_model` 工具接受基础几何体、自定义网格、变换与颜色，导出到本次工作区的 `assets/models/<文件名>.glb`。同名导出会在验证新文件后替换旧模型。模型随步骤的 Git 提交交给下游。
 
@@ -75,7 +75,7 @@ Godot MCP 可选用 Coding-Solo 的 `@coding-solo/godot-mcp@0.1.1`。安装 Node
 
 接入新引擎时，注册引擎及其 Runner 适配器。适配器负责探测本机 CLI、校验项目配置和目录、在指定 Git 提交上运行测试和构建。测试输出使用 `test` 事件交给 QA，构建产物通过通用的产物接口回传。Godot 已实现这套接口。Unreal Engine、Unity 和 Cocos 的工作流可以预先保存，需等待各自的适配器后才能派单。
 
-Git 提交保存在项目本机的 `refs/agentrib/runs/`，可以按需要推送到项目自己的远程。要让下一次制作沿用某次运行的成果，先将该提交合并到项目当前分支。运行日志与导出包中的内容可能来自项目代码，下载与查看均需要操作员令牌。
+Git 提交保存在项目本机的 `refs/smitharness/runs/`，可以按需要推送到项目自己的远程。要让下一次制作沿用某次运行的成果，先将该提交合并到项目当前分支。运行日志与导出包中的内容可能来自项目代码，下载与查看均需要操作员令牌。
 
 ## 发布保留与定期清理
 
@@ -85,7 +85,7 @@ Git 提交保存在项目本机的 `refs/agentrib/runs/`，可以按需要推送
 sudo bash deploy/publish-site.sh <仓库目录> [console.tgz] [保留份数=3]
 ```
 
-脚本先把现有 webroot 快照到 `/var/backups/agentrib/`，再把仓库 `site/engines`、`site/projects` 复制到 `/var/www/agentrib-site-releases/site-<时间戳>/`，通过符号链接原子切换。`index.html`、`favicon.svg` 经 `tr -d '\r'` 规范化后原子替换，因此 Windows CRLF 检出与 Linux LF 检出的发布结果一致。传入 `console.tgz` 时同时把控制台发布到 `/var/www/agentrib-console-releases/console-<时间戳>/`，校验 `index.html` 与 `_next/static` 后切换 `console` 符号链接。
+脚本先把现有 webroot 快照到 `/var/backups/smitharness/`，再把仓库 `site/engines`、`site/projects` 复制到 `/var/www/smitharness-site-releases/site-<时间戳>/`，通过符号链接原子切换。`index.html`、`favicon.svg` 经 `tr -d '\r'` 规范化后原子替换，因此 Windows CRLF 检出与 Linux LF 检出的发布结果一致。传入 `console.tgz` 时同时把控制台发布到 `/var/www/smitharness-console-releases/console-<时间戳>/`，校验 `index.html` 与 `_next/static` 后切换 `console` 符号链接。
 
 保留份数默认 3：站点 release、控制台 release、备份 tar 与目标记录都只保留最新 N 份，当前生效的 release 永不删除。发布后用 `curl --resolve` 校验 `/healthz`、`/`（以及 `/console/`）返回 200。
 
@@ -95,4 +95,4 @@ sudo bash deploy/publish-site.sh <仓库目录> [console.tgz] [保留份数=3]
 bash deploy/clean-scratch.sh <目录> [天数=7] [保护名...]
 ```
 
-脚本只删除目录、不碰文件，按 mtime 超过指定天数清理；命令行保护名以及 `<目录>/runner.json` 中引用的路径始终保留。Mac 端把 `deploy/com.agentrib.cleanup.plist` 中的 `__STATE__` 替换为状态目录绝对路径后放入 `~/Library/LaunchAgents/`，用 `launchctl bootstrap` 加载，每天 04:30 清理状态目录并保护 `projects worktrees artifacts bin tools`。服务器端用 cron 每天 04:45 以 `sudo -n` 清理部署工作区，保护 `build` 以及动态枚举的 `repository-*`、`moon-delivery-*`，日志写入 `~/agentrib-cleanup.log`。
+脚本只删除目录、不碰文件，按 mtime 超过指定天数清理；命令行保护名以及 `<目录>/runner.json` 中引用的路径始终保留。Mac 端把 `deploy/com.smitharness.cleanup.plist` 中的 `__STATE__` 替换为状态目录绝对路径后放入 `~/Library/LaunchAgents/`，用 `launchctl bootstrap` 加载，每天 04:30 清理状态目录并保护 `projects worktrees artifacts bin tools`。服务器端用 cron 每天 04:45 以 `sudo -n` 清理部署工作区，保护 `build` 以及动态枚举的 `repository-*`、`moon-delivery-*`，日志写入 `~/smitharness-cleanup.log`。

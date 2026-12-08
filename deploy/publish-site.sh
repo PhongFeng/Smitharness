@@ -19,10 +19,10 @@ if [[ ! -f $repo/site/index.html || ! -f $repo/site/favicon.svg ]]; then
     exit 2
 fi
 
-webroot=/var/www/agentrib
-site_releases=/var/www/agentrib-site-releases
-console_releases=/var/www/agentrib-console-releases
-backups=/var/backups/agentrib
+webroot=/var/www/smitharness
+site_releases=/var/www/smitharness-site-releases
+console_releases=/var/www/smitharness-console-releases
+backups=/var/backups/smitharness
 ts=$(date +%Y%m%d-%H%M%S)
 
 install -d -m 0755 "$site_releases" "$console_releases"
@@ -98,14 +98,14 @@ ls -1t "$backups"/site-*.tar.gz 2>/dev/null | tail -n +"$((keep + 1))" | xargs -
 ls -1t "$backups"/console-*.target 2>/dev/null | tail -n +"$((keep + 1))" | xargs -r rm -f --
 
 for path in /healthz /; do
-    code=$(curl -sS -o /dev/null -w '%{http_code}' --resolve www.agentrib.com:443:127.0.0.1 "https://www.agentrib.com$path")
+    code=$(curl -sS -o /dev/null -w '%{http_code}' --resolve smitharness.agentrib.com:443:127.0.0.1 "https://smitharness.agentrib.com$path")
     if [[ $code != 200 ]]; then
         printf 'verification failed: %s returned %s\n' "$path" "$code" >&2
         exit 1
     fi
 done
 if [[ -n $active ]]; then
-    code=$(curl -sS -o /dev/null -w '%{http_code}' --resolve www.agentrib.com:443:127.0.0.1 "https://www.agentrib.com/console/")
+    code=$(curl -sS -o /dev/null -w '%{http_code}' --resolve smitharness.agentrib.com:443:127.0.0.1 "https://smitharness.agentrib.com/console/")
     if [[ $code != 200 ]]; then
         printf 'verification failed: /console/ returned %s\n' "$code" >&2
         exit 1

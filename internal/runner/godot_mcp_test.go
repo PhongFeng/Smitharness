@@ -17,7 +17,7 @@ func TestMiniMaxGodotMCPLocalConfigIsRestored(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		server := mcpServers{godotMCPName: {Command: "agentrib-runner", Args: []string{"-godot-project", project}}, blenderMCPName: {Command: "blender-tool"}}
+		server := mcpServers{godotMCPName: {Command: "smitharness-runner", Args: []string{"-godot-project", project}}, blenderMCPName: {Command: "blender-tool"}}
 		cleanup, err := server.miniMaxConfig(project)
 		if err != nil {
 			t.Fatal(err)

@@ -15,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/PhongFeng/Agentrib/internal/protocol"
+	"github.com/PhongFeng/Smitharness/internal/protocol"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -35,7 +35,7 @@ func (a *API) artifactExists(id string, artifact protocol.Artifact) bool {
 
 func (a *API) upload(w http.ResponseWriter, r *http.Request, machine string) {
 	id, name := r.PathValue("id"), r.PathValue("name")
-	lease, expected := r.Header.Get("X-Agentrib-Lease"), r.Header.Get("X-Agentrib-Sha256")
+	lease, expected := r.Header.Get("X-Smitharness-Lease"), r.Header.Get("X-Smitharness-Sha256")
 	if !idPattern.MatchString(id) || !validArtifact(name) || !idPattern.MatchString(lease) || !shaPattern.MatchString(expected) ||
 		r.ContentLength <= 0 || r.ContentLength > maxArtifact {
 		problem(w, http.StatusBadRequest, "Invalid artifact metadata or size")
@@ -80,7 +80,7 @@ func (a *API) upload(w http.ResponseWriter, r *http.Request, machine string) {
 }
 
 const (
-	downloadCookie        = "agentrib_download"
+	downloadCookie        = "smitharness_download"
 	downloadGrantDuration = 10 * time.Minute
 )
 

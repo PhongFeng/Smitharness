@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/PhongFeng/Agentrib/internal/protocol"
+	"github.com/PhongFeng/Smitharness/internal/protocol"
 )
 
 func TestValidateWorkflow(t *testing.T) {

@@ -37,7 +37,7 @@ func TestCapturePreviewsUsesCommittedRoleAssets(t *testing.T) {
 		}
 	}
 	runGit("add", "--", ".")
-	runGit("-c", "user.name=Agentrib", "-c", "user.email=agentrib@localhost", "-c", "commit.gpgsign=false", "commit", "-m", "Assets")
+	runGit("-c", "user.name=Smitharness", "-c", "user.email=smitharness@localhost", "-c", "commit.gpgsign=false", "commit", "-m", "Assets")
 	revision := runGit("rev-parse", "HEAD")
 	if err := os.WriteFile(filepath.Join(dir, files[0]), []byte("unsaved"), 0600); err != nil {
 		t.Fatal(err)

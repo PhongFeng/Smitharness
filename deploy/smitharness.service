@@ -1,0 +1,25 @@
+[Unit]
+Description=Smitharness Godot workflow control plane
+After=network.target postgresql.service
+
+[Service]
+Type=simple
+User=smitharness
+Group=smitharness
+StateDirectory=smitharness
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/smitharness
+EnvironmentFile=/etc/smitharness/server.env
+Environment=SMITHARNESS_LISTEN=127.0.0.1:8765
+Environment=SMITHARNESS_ARTIFACTS=/var/lib/smitharness/artifacts
+ExecStart=/opt/smitharness/bin/smitharness-server
+Restart=on-failure
+RestartSec=3s
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

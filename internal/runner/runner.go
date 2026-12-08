@@ -18,7 +18,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/PhongFeng/Agentrib/internal/protocol"
+	"github.com/PhongFeng/Smitharness/internal/protocol"
 )
 
 const (
@@ -191,7 +191,7 @@ func (r *Runner) uploadArtifact(ctx context.Context, job protocol.Run, artifact 
 		return err
 	}
 	defer file.Close()
-	headers := map[string]string{"X-Agentrib-Lease": job.Lease, "X-Agentrib-Sha256": artifact.Digest}
+	headers := map[string]string{"X-Smitharness-Lease": job.Lease, "X-Smitharness-Sha256": artifact.Digest}
 	var uploaded protocol.Artifact
 	err = r.request(ctx, http.MethodPut, "/runs/"+job.ID+"/artifacts/"+artifact.Name, "application/octet-stream", file, artifact.Bytes, headers, &uploaded)
 	if err == nil && uploaded != artifact {

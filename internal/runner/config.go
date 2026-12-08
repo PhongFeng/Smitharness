@@ -10,7 +10,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/PhongFeng/Agentrib/internal/protocol"
+	"github.com/PhongFeng/Smitharness/internal/protocol"
 )
 
 type Project struct {
@@ -82,10 +82,10 @@ func Load(path string) (Config, error) {
 		}
 		c.Projects[key] = project
 	}
-	c.token = strings.TrimSpace(os.Getenv("AGENTRIB_RUNNER_TOKEN"))
+	c.token = strings.TrimSpace(os.Getenv("SMITHARNESS_RUNNER_TOKEN"))
 	if c.token == "" {
 		if !filepath.IsAbs(c.TokenFile) {
-			return c, errors.New("provide an absolute token_file or set AGENTRIB_RUNNER_TOKEN")
+			return c, errors.New("provide an absolute token_file or set SMITHARNESS_RUNNER_TOKEN")
 		}
 		token, err := os.ReadFile(c.TokenFile)
 		if err != nil {

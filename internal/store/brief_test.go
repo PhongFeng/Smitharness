@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/PhongFeng/Agentrib/internal/protocol"
+	"github.com/PhongFeng/Smitharness/internal/protocol"
 )
 
 func TestProductAgentRunUsesCompatibleRunner(t *testing.T) {

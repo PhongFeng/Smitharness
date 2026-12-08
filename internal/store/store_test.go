@@ -9,15 +9,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/PhongFeng/Agentrib/internal/protocol"
+	"github.com/PhongFeng/Smitharness/internal/protocol"
 	"github.com/jackc/pgx/v5"
 )
 
 func integrationStore(t *testing.T) (context.Context, *Store, string) {
 	t.Helper()
-	databaseURL := os.Getenv("AGENTRIB_TEST_DATABASE_URL")
+	databaseURL := os.Getenv("SMITHARNESS_TEST_DATABASE_URL")
 	if databaseURL == "" {
-		t.Skip("AGENTRIB_TEST_DATABASE_URL is unset")
+		t.Skip("SMITHARNESS_TEST_DATABASE_URL is unset")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	t.Cleanup(cancel)

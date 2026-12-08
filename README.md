@@ -1,8 +1,8 @@
-# Agentrib
+# Smitharness
 
-Agentrib 让人类与 AI Agent 按游戏工作室的分工协作。**人类担任制作人**，负责立项、确认需求和处理关键审批。产品、美术、音效、开发和 QA Agent 按工作流接续上游的 Git 提交，把简报变成可验收的游戏构建。
+Smitharness 让人类与 AI Agent 按游戏工作室的分工协作。**人类担任制作人**，负责立项、确认需求和处理关键审批。产品、美术、音效、开发和 QA Agent 按工作流接续上游的 Git 提交，把简报变成可验收的游戏构建。
 
-[项目官网](https://www.agentrib.com/) · [部署与验收说明](docs/deployment.md)
+[项目官网](https://smitharness.agentrib.com/) · [部署与验收说明](docs/deployment.md)
 
 ## 工作室路线图
 
@@ -12,7 +12,7 @@ Agentrib 让人类与 AI Agent 按游戏工作室的分工协作。**人类担�
 | 运营 | 设计中 | 接入数据源，支持活动策划、玩家反馈、社区与客服，以及上线后的数据复盘。 |
 | 发行 | 设计中 | 接入发行平台，编排宣发素材、商店上架、本地化和投放等任务。 |
 
-运营与发行计划复用研发中的派单、产出追踪和人工审批机制。[官网的工作室规划](https://www.agentrib.com/#studio)
+运营与发行计划复用研发中的派单、产出追踪和人工审批机制。[官网的工作室规划](https://smitharness.agentrib.com/#studio)
 
 ## 研发工作流
 
@@ -30,7 +30,7 @@ Agentrib 让人类与 AI Agent 按游戏工作室的分工协作。**人类担�
 2. 在控制台选择已有游戏项目或创建新项目。从游戏模板创建工作流，为各步骤绑定 Agent 并保存版本。
 3. 填写制作简报并启动工作流。在「运行记录」选择项目和本次运行，查看产出、下载测试版或处理 QA 缺陷。
 
-**Moon power（月面送电）** 是用来验证这条研发链路的 2D 推箱解谜项目。[查看游戏作品](https://www.agentrib.com/#projects)
+**Moon power（月面送电）** 是用来验证这条研发链路的 2D 推箱解谜项目。[查看游戏作品](https://smitharness.agentrib.com/#projects)
 
 ## 游戏引擎支持
 
@@ -71,7 +71,7 @@ Agentrib 让人类与 AI Agent 按游戏工作室的分工协作。**人类担�
 
 - **控制台**使用 Next.js，提供工作流编辑、人工操作和运行记录。
 - **控制面**使用 Go 和 PostgreSQL，保存工作流版本、运行状态和 QA 决策，按依赖与租约进行调度，并通过 SHA-256 校验上传产物。
-- **执行机器**运行 Go Runner，通过 HTTPS 上报能力、领单和回传结果。Runner 基于已提交的版本，在独立 Git worktree 中执行步骤，把产出提交保存在项目仓库的 `refs/agentrib/runs/`。
+- **执行机器**运行 Go Runner，通过 HTTPS 上报能力、领单和回传结果。Runner 基于已提交的版本，在独立 Git worktree 中执行步骤，把产出提交保存在项目仓库的 `refs/smitharness/runs/`。
 
 ```mermaid
 flowchart LR

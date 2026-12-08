@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/PhongFeng/Agentrib/internal/protocol"
+	"github.com/PhongFeng/Smitharness/internal/protocol"
 )
 
 func (r *Runner) pollAgentStatuses(ctx context.Context, installed map[string]protocol.AgentStatus,
@@ -76,7 +76,7 @@ func codexUsage(ctx context.Context, path string) protocol.AgentStatus {
 		_ = input.Close()
 		_ = cmd.Wait()
 	}()
-	const requests = `{"id":1,"method":"initialize","params":{"clientInfo":{"name":"agentrib","version":"0.1.0"}}}
+	const requests = `{"id":1,"method":"initialize","params":{"clientInfo":{"name":"smitharness","version":"0.1.0"}}}
 {"method":"initialized"}
 {"id":2,"method":"account/rateLimits/read"}
 `

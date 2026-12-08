@@ -22,8 +22,8 @@ const godotTools = `{"tools":[
  {"name":"stop_project","description":"Stop the Godot session started by this tool.","inputSchema":{"type":"object","additionalProperties":false}}
 ]}`
 
-const godotMCPName = "agentrib_godot"
-const godotMCPPrompt = "\nUse the agentrib_godot tools to run the current project or a specific scene, read its runtime output, and stop it when done."
+const godotMCPName = "smitharness_godot"
+const godotMCPPrompt = "\nUse the smitharness_godot tools to run the current project or a specific scene, read its runtime output, and stop it when done."
 
 type mcpServers map[string]mcpServer
 
@@ -95,7 +95,7 @@ func (s mcpServers) miniMaxConfig(dir string) (func() error, error) {
 }
 
 func writeMCPConfig(path string, data []byte, mode os.FileMode) error {
-	file, err := os.CreateTemp(filepath.Dir(path), ".agentrib-mcp-")
+	file, err := os.CreateTemp(filepath.Dir(path), ".smitharness-mcp-")
 	if err != nil {
 		return err
 	}
@@ -140,7 +140,7 @@ func startGodotMCP(ctx context.Context, tool, godot, dir string) (*godotMCPClien
 	scanner := bufio.NewScanner(output)
 	scanner.Buffer(make([]byte, 4096), 2<<20)
 	client := &godotMCPClient{cmd: cmd, input: input, output: scanner}
-	params := json.RawMessage(`{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"Agentrib","version":"1"}}`)
+	params := json.RawMessage(`{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"Smitharness","version":"1"}}`)
 	if _, err := client.call("initialize", params); err != nil {
 		client.close()
 		return nil, err
@@ -279,7 +279,7 @@ func ServeGodotMCP(ctx context.Context, tool, godot, project string, in io.Reade
 			_ = json.Unmarshal(request.Params, &initial)
 			response["result"] = map[string]any{"protocolVersion": initial.ProtocolVersion,
 				"capabilities": map[string]any{"tools": map[string]any{}},
-				"serverInfo":   map[string]string{"name": "Agentrib Godot MCP", "version": "1"}}
+				"serverInfo":   map[string]string{"name": "Smitharness Godot MCP", "version": "1"}}
 		case "ping":
 			response["result"] = map[string]any{}
 		case "tools/list":

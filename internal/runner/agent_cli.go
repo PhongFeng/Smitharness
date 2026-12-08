@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/PhongFeng/Agentrib/internal/protocol"
+	"github.com/PhongFeng/Smitharness/internal/protocol"
 )
 
 type cliBackend struct {
@@ -49,7 +49,7 @@ func (c cliBackend) Probe(ctx context.Context) error {
 
 func (c cliBackend) Execute(ctx context.Context, dir, prompt string, readOnly bool, emit Emit) error {
 	if readOnly && !c.agent.ReadOnly {
-		return fmt.Errorf("%s does not support read-only Agentrib steps", c.agent.Name)
+		return fmt.Errorf("%s does not support read-only Smitharness steps", c.agent.Name)
 	}
 	var args []string
 	var input string

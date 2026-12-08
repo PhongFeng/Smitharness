@@ -1,4 +1,4 @@
-module github.com/PhongFeng/Agentrib
+module github.com/PhongFeng/Smitharness
 
 go 1.22.0
 

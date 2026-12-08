@@ -4,7 +4,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/PhongFeng/Agentrib/internal/protocol"
+	"github.com/PhongFeng/Smitharness/internal/protocol"
 )
 
 func (a *API) projects(w http.ResponseWriter, r *http.Request) {

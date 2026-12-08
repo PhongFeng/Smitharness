@@ -143,7 +143,7 @@ export default function Console() {
   const [events, setEvents] = useState<RunEvent[]>([]);
   const [busy, setBusy] = useState(false);
 
-  useEffect(() => { setToken(sessionStorage.getItem('agentrib.operator') || ''); }, []);
+  useEffect(() => { setToken(sessionStorage.getItem('smitharness.operator') || ''); }, []);
 
   useEffect(() => {
     if (!token) return;
@@ -254,14 +254,14 @@ export default function Console() {
     const key = inputToken.trim();
     void action(async () => {
       await api<Machine[]>(key, '/machines');
-      sessionStorage.setItem('agentrib.operator', key);
+      sessionStorage.setItem('smitharness.operator', key);
       setInputToken(''); setShowLogin(false); setToken(key);
     });
   }
 
   function logOut() {
     setNotice('');
-    sessionStorage.removeItem('agentrib.operator');
+    sessionStorage.removeItem('smitharness.operator');
     clearBriefChats();
     setToken(''); setDraft(undefined); setMachines(undefined); setEngines([]); setAgents([]); setWorkflows([]); setAgentChecks([]);
     setProjects([]); setProjectDraft(undefined); setProject('');

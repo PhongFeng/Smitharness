@@ -6,7 +6,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/PhongFeng/Agentrib/internal/protocol"
+	"github.com/PhongFeng/Smitharness/internal/protocol"
 )
 
 var briefSkillPattern = regexp.MustCompile(`^\$?[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$`)

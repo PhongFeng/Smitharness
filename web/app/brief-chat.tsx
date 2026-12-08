@@ -21,7 +21,7 @@ const statusText: Record<string, string> = {
   queued: '等待执行机器领取', claimed: '已领取', running: '正在生成回复',
   canceling: '正在取消', canceled: '已取消', lost: '执行机器连接中断', failed: '产品 Agent 执行失败',
 };
-const chatStoragePrefix = 'agentrib.brief.';
+const chatStoragePrefix = 'smitharness.brief.';
 
 export function clearBriefChats() {
   for (const key of Object.keys(sessionStorage)) {

@@ -13,8 +13,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/PhongFeng/Agentrib/internal/protocol"
-	"github.com/PhongFeng/Agentrib/internal/store"
+	"github.com/PhongFeng/Smitharness/internal/protocol"
+	"github.com/PhongFeng/Smitharness/internal/store"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 )

@@ -31,7 +31,7 @@ func (r *Runner) finalAgentReply(ctx context.Context, backend Backend, dir, prom
 		}
 	}
 	if codex, ok := backend.(Codex); ok {
-		tmp, err := os.MkdirTemp("", "agentrib-brief-")
+		tmp, err := os.MkdirTemp("", "smitharness-brief-")
 		if err != nil {
 			return "", err
 		}

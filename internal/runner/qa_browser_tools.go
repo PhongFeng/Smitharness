@@ -20,7 +20,7 @@ func (b *qaBrowser) codexTools(ctx context.Context) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	dir, err := os.MkdirTemp("/tmp", "agentrib-qa-mcp-")
+	dir, err := os.MkdirTemp("/tmp", "smitharness-qa-mcp-")
 	if err != nil {
 		return nil, err
 	}
@@ -53,7 +53,7 @@ func (b *qaBrowser) codexTools(ctx context.Context) ([]string, error) {
 			_ = conn.Close()
 		}
 	}()
-	const prefix = "mcp_servers.agentrib_game_qa."
+	const prefix = "mcp_servers.smitharness_game_qa."
 	return []string{"-c", prefix + "command=" + strconv.Quote(exe),
 		"-c", prefix + "args=[\"-qa-browser-mcp\", " + strconv.Quote(socket) + "]",
 		"-c", prefix + `tools.game_browser.approval_mode="approve"`}, nil
@@ -99,7 +99,7 @@ func (b *qaBrowser) serveBrowserTools(conn net.Conn) {
 			}
 			reply["result"] = map[string]any{"protocolVersion": initial.ProtocolVersion,
 				"capabilities": map[string]any{"tools": map[string]any{}},
-				"serverInfo":   map[string]string{"name": "Agentrib QA browser", "version": "1.0"}}
+				"serverInfo":   map[string]string{"name": "Smitharness QA browser", "version": "1.0"}}
 		case "ping":
 			reply["result"] = map[string]any{}
 		case "tools/list":

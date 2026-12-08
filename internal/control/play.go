@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/PhongFeng/Agentrib/internal/protocol"
-	"github.com/PhongFeng/Agentrib/internal/webgame"
+	"github.com/PhongFeng/Smitharness/internal/protocol"
+	"github.com/PhongFeng/Smitharness/internal/webgame"
 )
 
 const playGrantDuration = 2 * time.Hour

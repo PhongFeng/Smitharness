@@ -6,8 +6,8 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/PhongFeng/Agentrib/internal/protocol"
-	"github.com/PhongFeng/Agentrib/internal/store"
+	"github.com/PhongFeng/Smitharness/internal/protocol"
+	"github.com/PhongFeng/Smitharness/internal/store"
 )
 
 var gameTemplate = protocol.Workflow{ID: "game-delivery", Name: "游戏制作与交付", Engine: protocol.DefaultEngine, Steps: []protocol.Step{

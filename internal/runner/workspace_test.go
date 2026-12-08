@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/PhongFeng/Agentrib/internal/protocol"
+	"github.com/PhongFeng/Smitharness/internal/protocol"
 )
 
 func TestWorkflowUsesCommittedProjectVersion(t *testing.T) {
@@ -80,7 +80,7 @@ func TestWorkflowUsesCommittedProjectVersion(t *testing.T) {
 		t.Fatalf("original working file changed: %q, %v", data, err)
 	}
 
-	runGit("-c", "user.name=Agentrib", "-c", "user.email=agentrib@localhost", "-c", "commit.gpgsign=false",
+	runGit("-c", "user.name=Smitharness", "-c", "user.email=smitharness@localhost", "-c", "commit.gpgsign=false",
 		"commit", "-m", "Commit local change")
 	latest := runGit("rev-parse", "HEAD")
 	job.ID = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"

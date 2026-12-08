@@ -5,7 +5,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/PhongFeng/Agentrib/internal/protocol"
+	"github.com/PhongFeng/Smitharness/internal/protocol"
 )
 
 // Bind the decision to the rejected run so a stale tab cannot release a newer gate.

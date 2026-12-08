@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/PhongFeng/Agentrib/internal/protocol"
+	"github.com/PhongFeng/Smitharness/internal/protocol"
 	"github.com/jackc/pgx/v5"
 )
 

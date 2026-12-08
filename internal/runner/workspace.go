@@ -15,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/PhongFeng/Agentrib/internal/protocol"
+	"github.com/PhongFeng/Smitharness/internal/protocol"
 )
 
 func objectID(s string) bool {
@@ -38,7 +38,7 @@ func executionBase(ctx context.Context, repository, execution string) (string, e
 	if !runID.MatchString(execution) {
 		return "", errors.New("invalid workflow execution ID")
 	}
-	ref := "refs/agentrib/executions/" + execution + "/base"
+	ref := "refs/smitharness/executions/" + execution + "/base"
 	base, err := git(ctx, repository, "rev-parse", "--verify", "--quiet", ref+"^{commit}")
 	if err == nil {
 		return base, nil
@@ -130,7 +130,7 @@ func (r *Runner) work(ctx context.Context, run protocol.Run, emit Emit) (protoco
 		if err != nil {
 			return result, err
 		}
-		if _, err := git(ctx, project.Repository, "update-ref", "refs/agentrib/runs/"+run.ID, base); err != nil {
+		if _, err := git(ctx, project.Repository, "update-ref", "refs/smitharness/runs/"+run.ID, base); err != nil {
 			return result, err
 		}
 	}
@@ -210,7 +210,7 @@ func (r *Runner) work(ctx context.Context, run protocol.Run, emit Emit) (protoco
 		} else if run.Spec.QARework {
 			mode = "Review the exact CI revision in a disposable worktree. Temporary untracked test files are allowed. Do not modify tracked files or make commits."
 		}
-		prompt := "This is an Agentrib game task. Selected engine: " + engine.Name + ". " + mode + " Work independently. Do not delegate, push, or publish.\n\n" + run.Spec.Prompt + mcpPrompt
+		prompt := "This is a Smitharness game task. Selected engine: " + engine.Name + ". " + mode + " Work independently. Do not delegate, push, or publish.\n\n" + run.Spec.Prompt + mcpPrompt
 		if run.Spec.QAGate {
 			if run.Spec.WebBuild != nil {
 				browser, err := r.prepareQABrowser(ctx, *run.Spec.WebBuild)
@@ -227,7 +227,7 @@ func (r *Runner) work(ctx context.Context, run protocol.Run, emit Emit) (protoco
 						} else {
 							codex.mcpOptions = options
 							backend = codex
-							prompt += "\n使用 MCP 工具 agentrib_game_qa 的 game_browser 操作已启动的浏览器。先查看截图，再按坐标点击或发送按键，每次操作返回当前画面。"
+							prompt += "\n使用 MCP 工具 smitharness_game_qa 的 game_browser 操作已启动的浏览器。先查看截图，再按坐标点击或发送按键，每次操作返回当前画面。"
 						}
 					}
 				}
@@ -297,8 +297,8 @@ func (r *Runner) work(ctx context.Context, run protocol.Run, emit Emit) (protoco
 		if _, err := git(ctx, checkout, "add", "--all"); err != nil {
 			return result, err
 		}
-		if _, err := git(ctx, checkout, "-c", "user.name=Agentrib", "-c", "user.email=agentrib@localhost",
-			"-c", "commit.gpgsign=false", "commit", "-m", "agentrib: "+run.Spec.Title); err != nil {
+		if _, err := git(ctx, checkout, "-c", "user.name=Smitharness", "-c", "user.email=smitharness@localhost",
+			"-c", "commit.gpgsign=false", "commit", "-m", "smitharness: "+run.Spec.Title); err != nil {
 			return result, err
 		}
 	}
@@ -306,7 +306,7 @@ func (r *Runner) work(ctx context.Context, run protocol.Run, emit Emit) (protoco
 	if err != nil {
 		return result, err
 	}
-	if _, err := git(ctx, project.Repository, "update-ref", "refs/agentrib/runs/"+run.ID, commit); err != nil {
+	if _, err := git(ctx, project.Repository, "update-ref", "refs/smitharness/runs/"+run.ID, commit); err != nil {
 		return result, err
 	}
 	result.Commit = commit
@@ -328,7 +328,7 @@ func mergeWorkflowInputs(ctx context.Context, checkout string, commits []string,
 			return "", err
 		}
 		emit("status", "Merging upstream commit "+commit)
-		if _, err := git(ctx, checkout, "-c", "user.name=Agentrib", "-c", "user.email=agentrib@localhost",
+		if _, err := git(ctx, checkout, "-c", "user.name=Smitharness", "-c", "user.email=smitharness@localhost",
 			"-c", "commit.gpgsign=false", "merge", "--no-edit", commit); err != nil {
 			return "", fmt.Errorf("merge workflow input %s: %w", commit, err)
 		}

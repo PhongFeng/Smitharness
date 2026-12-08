@@ -2,38 +2,38 @@
 set -euo pipefail
 
 if [[ $# != 1 || $(id -u) != 0 ]]; then
-    printf 'Usage: sudo bash install-linux.sh /path/to/agentrib-server\n' >&2
+    printf 'Usage: sudo bash install-linux.sh /path/to/smitharness-server\n' >&2
     exit 2
 fi
 
 binary=$1
 deploy_dir=$(cd -- "$(dirname -- "$0")" && pwd)
-install -d -m 0755 /opt/agentrib/bin
-install -d -m 0700 /etc/agentrib
+install -d -m 0755 /opt/smitharness/bin
+install -d -m 0700 /etc/smitharness
 
-if ! id agentrib >/dev/null 2>&1; then
-    adduser --system --group --no-create-home agentrib
+if ! id smitharness >/dev/null 2>&1; then
+    adduser --system --group --no-create-home smitharness
 fi
-if ! runuser -u postgres -- psql -Atqc "SELECT 1 FROM pg_roles WHERE rolname='agentrib'" | grep -qx 1; then
-    runuser -u postgres -- createuser agentrib
+if ! runuser -u postgres -- psql -Atqc "SELECT 1 FROM pg_roles WHERE rolname='smitharness'" | grep -qx 1; then
+    runuser -u postgres -- createuser smitharness
 fi
-if ! runuser -u postgres -- psql -Atqc "SELECT 1 FROM pg_database WHERE datname='agentrib'" | grep -qx 1; then
-    runuser -u postgres -- createdb -O agentrib agentrib
+if ! runuser -u postgres -- psql -Atqc "SELECT 1 FROM pg_database WHERE datname='smitharness'" | grep -qx 1; then
+    runuser -u postgres -- createdb -O smitharness smitharness
 fi
 
-if [[ ! -f /etc/agentrib/server.env ]]; then
+if [[ ! -f /etc/smitharness/server.env ]]; then
     umask 077
     {
-        printf '%s\n' 'AGENTRIB_DATABASE_URL=postgresql:///agentrib?host=/var/run/postgresql&user=agentrib'
-        printf 'AGENTRIB_OPERATOR_TOKEN=%s\n' "$(openssl rand -hex 32)"
-    } > /etc/agentrib/server.env
+        printf '%s\n' 'SMITHARNESS_DATABASE_URL=postgresql:///smitharness?host=/var/run/postgresql&user=smitharness'
+        printf 'SMITHARNESS_OPERATOR_TOKEN=%s\n' "$(openssl rand -hex 32)"
+    } > /etc/smitharness/server.env
 fi
 
-install -m 0755 "$binary" /opt/agentrib/bin/agentrib-server.new
-mv -f /opt/agentrib/bin/agentrib-server.new /opt/agentrib/bin/agentrib-server
-install -m 0644 "$deploy_dir/agentrib.service" /etc/systemd/system/agentrib.service
-install -D -m 0644 "$deploy_dir/nginx.conf" /etc/nginx/snippets/agentrib.conf
-install -D -m 0644 "$deploy_dir/nginx-play.conf" /etc/nginx/snippets/agentrib-play.conf
+install -m 0755 "$binary" /opt/smitharness/bin/smitharness-server.new
+mv -f /opt/smitharness/bin/smitharness-server.new /opt/smitharness/bin/smitharness-server
+install -m 0644 "$deploy_dir/smitharness.service" /etc/systemd/system/smitharness.service
+install -D -m 0644 "$deploy_dir/nginx.conf" /etc/nginx/snippets/smitharness.conf
+install -D -m 0644 "$deploy_dir/nginx-play.conf" /etc/nginx/snippets/smitharness-play.conf
 systemctl daemon-reload
-systemctl enable agentrib.service
-systemctl restart agentrib.service
+systemctl enable smitharness.service
+systemctl restart smitharness.service

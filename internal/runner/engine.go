@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/PhongFeng/Agentrib/internal/protocol"
+	"github.com/PhongFeng/Smitharness/internal/protocol"
 )
 
 // Engine adapters validate their project layout and test/export a checked-out revision.

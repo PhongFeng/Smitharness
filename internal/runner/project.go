@@ -11,10 +11,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/PhongFeng/Agentrib/internal/protocol"
+	"github.com/PhongFeng/Smitharness/internal/protocol"
 )
 
-const projectMarker = ".git/agentrib-managed"
+const projectMarker = ".git/smitharness-managed"
 const starterTest = "tests/smoke.gd"
 
 func (r *Runner) managedProject(key string) (Project, bool) {
@@ -128,7 +128,7 @@ func (r *Runner) provisionProject(ctx context.Context, project protocol.ProjectI
 	if _, err := git(ctx, stage, "add", "-f", "--", ".gitignore", "project.godot", starterTest); err != nil {
 		return err
 	}
-	if _, err := git(ctx, stage, "-c", "user.name=Agentrib", "-c", "user.email=agentrib@localhost", "-c", "commit.gpgsign=false",
+	if _, err := git(ctx, stage, "-c", "user.name=Smitharness", "-c", "user.email=smitharness@localhost", "-c", "commit.gpgsign=false",
 		"-c", "core.hooksPath=.git/hooks", "commit", "-m", "Initialize Godot project"); err != nil {
 		return err
 	}

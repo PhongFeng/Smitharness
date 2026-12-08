@@ -1,4 +1,4 @@
 [gd_scene format=3]
 
 [node name="AcceptanceFixture" type="Label"]
-text = "Agentrib Godot acceptance fixture"
+text = "Smitharness Godot acceptance fixture"

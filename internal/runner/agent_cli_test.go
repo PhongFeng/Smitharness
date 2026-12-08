@@ -7,7 +7,7 @@ import (
 	"runtime"
 	"testing"
 
-	"github.com/PhongFeng/Agentrib/internal/protocol"
+	"github.com/PhongFeng/Smitharness/internal/protocol"
 )
 
 func TestDeepSeekHeadlessPromptAndPermissions(t *testing.T) {

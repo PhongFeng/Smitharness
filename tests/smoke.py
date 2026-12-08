@@ -16,13 +16,13 @@ from zipfile import ZipFile
 
 
 def token(path):
-    value = os.environ.get("AGENTRIB_OPERATOR_TOKEN", "")
+    value = os.environ.get("SMITHARNESS_OPERATOR_TOKEN", "")
     if not value and path:
         for line in Path(path).read_text().splitlines():
-            if line.startswith("AGENTRIB_OPERATOR_TOKEN="):
+            if line.startswith("SMITHARNESS_OPERATOR_TOKEN="):
                 return line.partition("=")[2].strip()
     if not value:
-        raise RuntimeError("Set AGENTRIB_OPERATOR_TOKEN or provide --server-env")
+        raise RuntimeError("Set SMITHARNESS_OPERATOR_TOKEN or provide --server-env")
     return value
 
 
@@ -77,16 +77,16 @@ def smoke(api, machine, project):
         if step["id"] == "ui":
             step["executor"] = "minimax-code"
             step["prompt"] = ("This is a disposable fixture. Create only ui_handoff.tscn with a valid Godot 4 Label root "
-                              "and the exact label text AGENTRIB_UI_HANDOFF. Use a file-writing tool. Keep main.tscn unchanged.")
+                              "and the exact label text SMITHARNESS_UI_HANDOFF. Use a file-writing tool. Keep main.tscn unchanged.")
         if step["id"] == "build":
             step["executor"] = "codex"
-            step["prompt"] = ("Read ui_handoff.tscn from the prior step and verify it is a Godot Label with text AGENTRIB_UI_HANDOFF. "
+            step["prompt"] = ("Read ui_handoff.tscn from the prior step and verify it is a Godot Label with text SMITHARNESS_UI_HANDOFF. "
                               "Instance that scene in the existing main.tscn. Create qa_marker.txt with the exact content "
-                              "AGENTRIB_ACCEPTANCE followed by a newline. Edit only main.tscn and qa_marker.txt.")
+                              "SMITHARNESS_ACCEPTANCE followed by a newline. Edit only main.tscn and qa_marker.txt.")
         if step["id"] == "qa":
             step["executor"] = "qoder-cn"
             step["prompt"] = ("Read main.tscn, ui_handoff.tscn and qa_marker.txt in the checkout. Verify the UI scene is instanced, "
-                              "its label says AGENTRIB_UI_HANDOFF, the marker says AGENTRIB_ACCEPTANCE, and the provided Godot "
+                              "its label says SMITHARNESS_UI_HANDOFF, the marker says SMITHARNESS_ACCEPTANCE, and the provided Godot "
                               "evidence contains the headless PASS result. Return exactly ACCEPTANCE_QA_PASS if all pass, "
                               "otherwise say what failed. Use read-only tools.")
     workflow = api("/workflows", workflow)
@@ -94,7 +94,7 @@ def smoke(api, machine, project):
     path = "/executions/" + execution_id
     api("/executions", {"id": execution_id, "workflow_id": workflow["id"], "version": workflow["version"],
                         "machine_id": machine, "project": project,
-                        "brief": "Validate the Agentrib deployment with a disposable Godot smoke project."})
+                        "brief": "Validate the Smitharness deployment with a disposable Godot smoke project."})
     api(path + "/approve/brief", {})
     print(f"Workflow execution {execution_id}", flush=True)
     verify_delivery(api, execution_id)
@@ -170,7 +170,7 @@ def main():
     parser.add_argument("--origin", default="http://127.0.0.1:8765")
     parser.add_argument("--server-env")
     parser.add_argument("--machine", required=True)
-    parser.add_argument("--project", default="agentrib-smoke")
+    parser.add_argument("--project", default="smitharness-smoke")
     parser.add_argument("--cancel-commit")
     args = parser.parse_args()
     api = API(args.origin, token(args.server_env))

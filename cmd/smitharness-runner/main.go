@@ -10,7 +10,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/PhongFeng/Agentrib/internal/runner"
+	"github.com/PhongFeng/Smitharness/internal/runner"
 )
 
 func main() {

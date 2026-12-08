@@ -8,12 +8,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/PhongFeng/Agentrib/internal/protocol"
+	"github.com/PhongFeng/Smitharness/internal/protocol"
 )
 
 const (
 	agentCheckDuration = 45 * time.Second
-	agentCheckReply    = "AGENTRIB_CHECK_OK"
+	agentCheckReply    = "SMITHARNESS_CHECK_OK"
 )
 
 func (r *Runner) checkAgent(ctx context.Context, executor string) error {
@@ -22,7 +22,7 @@ func (r *Runner) checkAgent(ctx context.Context, executor string) error {
 	if !known || backend == nil {
 		return errors.New("Agent CLI 尚未就绪")
 	}
-	dir, err := os.MkdirTemp("", "agentrib-agent-check-")
+	dir, err := os.MkdirTemp("", "smitharness-agent-check-")
 	if err != nil {
 		return errors.New("无法建立测试工作区")
 	}

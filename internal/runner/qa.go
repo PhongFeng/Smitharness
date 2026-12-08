@@ -5,7 +5,7 @@ import (
 	"errors"
 	"strings"
 
-	"github.com/PhongFeng/Agentrib/internal/protocol"
+	"github.com/PhongFeng/Smitharness/internal/protocol"
 )
 
 var errQARejected = errors.New("本轮验收未通过，已记录缺陷单")

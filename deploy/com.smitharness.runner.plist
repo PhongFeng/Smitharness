@@ -3,10 +3,10 @@
 <plist version="1.0">
 <dict>
     <key>Label</key>
-    <string>com.agentrib.runner</string>
+    <string>com.smitharness.runner</string>
     <key>ProgramArguments</key>
     <array>
-        <string>__STATE__/bin/agentrib-runner</string>
+        <string>__STATE__/bin/smitharness-runner</string>
         <string>-config</string>
         <string>__STATE__/runner.json</string>
     </array>

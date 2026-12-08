@@ -52,14 +52,14 @@ async def blender_call(code: str):
         await session.initialize()
         result = await session.call_tool("execute_blender_code", {"code": code})
         reply = "\n".join(item.text for item in result.content if item.type == "text")
-        if result.isError or not reply.rstrip().endswith("AGENTRIB_OK"):
+        if result.isError or not reply.rstrip().endswith("SMITHARNESS_OK"):
             raise RuntimeError("Blender operation failed: " + reply[:1200])
 
 
 # Only this fixed script runs in Blender. All agent inputs are validated data.
 EXPORT = """
 import bpy, bmesh, math
-collection = bpy.data.collections.new("Agentrib Export")
+collection = bpy.data.collections.new("Smitharness Export")
 bpy.context.scene.collection.children.link(collection)
 meshes, materials = [], []
 try:
@@ -104,13 +104,13 @@ finally:
         bpy.data.meshes.remove(mesh)
     for mat in materials:
         bpy.data.materials.remove(mat)
-print("AGENTRIB_OK")
+print("SMITHARNESS_OK")
 """
 
 
 def model_server(workspace: Path):
     workspace = workspace.resolve(strict=True)
-    server = FastMCP("Agentrib Blender")
+    server = FastMCP("Smitharness Blender")
 
     @server.tool()
     async def create_model(filename: str, parts: Annotated[list[Part], Field(min_length=1, max_length=256)]) -> str:
@@ -128,7 +128,7 @@ def model_server(workspace: Path):
             if directory.is_symlink() or not directory.resolve().is_relative_to(workspace):
                 raise ValueError("Model directory must be inside the current worktree")
             directory.mkdir(exist_ok=True)
-        with tempfile.TemporaryDirectory(dir=directory, prefix=".agentrib-") as scratch:
+        with tempfile.TemporaryDirectory(dir=directory, prefix=".smitharness-") as scratch:
             output = Path(scratch) / "model.glb"
             variables = f"parts = {[part.model_dump() for part in parts]!r}\ntarget = {str(output)!r}\n"
             await asyncio.wait_for(blender_call(variables + EXPORT), timeout=90)
@@ -149,6 +149,6 @@ if __name__ == "__main__":
     mode.add_argument("--check", action="store_true")
     args = parser.parse_args()
     if args.check:
-        asyncio.run(asyncio.wait_for(blender_call("import bpy\nprint(bpy.app.version_string)\nprint('AGENTRIB_OK')"), timeout=12))
+        asyncio.run(asyncio.wait_for(blender_call("import bpy\nprint(bpy.app.version_string)\nprint('SMITHARNESS_OK')"), timeout=12))
     else:
         model_server(args.workspace).run()
