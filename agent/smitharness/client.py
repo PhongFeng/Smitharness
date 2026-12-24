@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import httpcore
+from httpcore._backends.sync import SyncBackend, SyncStream
 import httpx
 
 # macOS BSD socket options for binding outbound TCP sockets to a specific interface (e.g. en1)
@@ -15,24 +16,61 @@ IP_BOUND_IF = 25
 IPV6_BOUND_IF = 125
 
 
-def _macos_socket_options(interface_name: str) -> list[tuple[int, int, bytes]]:
-    if not interface_name or sys.platform != "darwin":
-        return []
-    idx = socket.if_nametoindex(interface_name)
-    packed = struct.pack("I", idx)
-    # Apply IP_BOUND_IF for IPv4; httpcore passes these to socket.setsockopt
-    return [(socket.IPPROTO_IP, IP_BOUND_IF, packed)]
+class BoundInterfaceBackend(SyncBackend):
+    """SyncBackend that binds IP_BOUND_IF / IPV6_BOUND_IF *before* connect() on macOS."""
+
+    def __init__(self, interface_name: str) -> None:
+        self.interface_name = interface_name
+
+    def connect_tcp(
+        self,
+        host: str,
+        port: int,
+        timeout: float | None = None,
+        local_address: str | None = None,
+        socket_options: Any = None,
+    ) -> httpcore.NetworkStream:
+        if not self.interface_name or sys.platform != "darwin":
+            return super().connect_tcp(
+                host,
+                port,
+                timeout=timeout,
+                local_address=local_address,
+                socket_options=socket_options,
+            )
+
+        idx = socket.if_nametoindex(self.interface_name)
+        packed = struct.pack("I", idx)
+        last_err: OSError | None = None
+        for af, socktype, proto, _, sa in socket.getaddrinfo(host, port, 0, socket.SOCK_STREAM):
+            sock = socket.socket(af, socktype, proto)
+            try:
+                if timeout is not None:
+                    sock.settimeout(timeout)
+                if af == socket.AF_INET:
+                    sock.setsockopt(socket.IPPROTO_IP, IP_BOUND_IF, packed)
+                elif af == socket.AF_INET6:
+                    sock.setsockopt(socket.IPPROTO_IPV6, IPV6_BOUND_IF, packed)
+                if local_address:
+                    sock.bind((local_address, 0))
+                if socket_options:
+                    for opt in socket_options:
+                        sock.setsockopt(*opt)
+                sock.connect(sa)
+                return SyncStream(sock)
+            except OSError as exc:
+                last_err = exc
+                sock.close()
+        raise httpcore.ConnectError(last_err or OSError(f"failed connecting to {host}:{port} via {self.interface_name}"))
 
 
 class BoundInterfaceTransport(httpx.HTTPTransport):
-    """HTTPTransport supporting macOS IP_BOUND_IF binding (immune to system VPN routing issues)."""
+    """HTTPTransport wiring BoundInterfaceBackend into httpcore ConnectionPool."""
 
     def __init__(self, interface_name: str = "", **kwargs: Any) -> None:
-        self._interface_name = interface_name
-        socket_opts = _macos_socket_options(interface_name) if interface_name else None
-        if socket_opts:
-            kwargs["socket_options"] = socket_opts
         super().__init__(**kwargs)
+        if interface_name and sys.platform == "darwin":
+            self._pool._network_backend = BoundInterfaceBackend(interface_name)
 
 
 class ControlPlaneClient:
