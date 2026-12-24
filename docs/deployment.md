@@ -11,7 +11,7 @@
 
 1. 系统标准目录安装：
    - `/Applications/Godot.app`（及对应官方 Export Templates 至 `~/Library/Application Support/Godot/export_templates/<ver>/`）
-   - `/Applications/Blender.app`（Blender 4.5 LTS）
+   - `/Applications/Blender.app`（Blender 5.3）
    - `/Applications/Google Chrome.app`
    - 已登录的 Codex CLI 与 Qoder CN CLI
 2. 独立 Python 3.12 虚拟环境：`~/.smitharness/venv`，安装 `agent/`（`uv pip install -e ~/.smitharness/repo/agent`）。

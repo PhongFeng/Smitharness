@@ -99,7 +99,7 @@ Work ONLY inside the current working directory. Do NOT push to git remote or swi
 
 ## Local 3D Toolchain Paths (Available on this Mac compute node)
 - Godot 4 binary: `{tools_hint.get('godot', '')}`
-- Blender 4.5 LTS binary: `{tools_hint.get('blender', '')}`
+- Blender 5.3 binary: `{tools_hint.get('blender', '')}`
 - Smitharness verification CLI: `{tools_hint.get('harness_cli', 'smitharness-tool')}`
   - Validate 3D GLB & render 4-angle preview: `smitharness-tool blender-verify --repo . --glb art/exports/<name>.glb`
   - Validate audio LUFS/clipping: `smitharness-tool audio-verify --repo .`
