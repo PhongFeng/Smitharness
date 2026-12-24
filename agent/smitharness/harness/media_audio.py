@@ -156,6 +156,22 @@ def _make_seamless_loop(samples: np.ndarray, sr: int, crossfade_sec: float = 0.8
     return body
 
 
+def _extract_loop_body(samples: np.ndarray, sr: int, target_sec: float | None = None, crossfade_sec: float = 1.0) -> np.ndarray:
+    """Slice active continuous music body (skipping intro/outro fadeouts) and apply equal-power loop crossfade."""
+    trimmed = _trim_silence(samples, sr, threshold_db=-30.0, pad_ms=10.0)
+    if trimmed.shape[0] < int(sr * 2.5):
+        trimmed = samples
+    # Drop subtle fade-in/out shoulders (up to 1.2s each) when extra runway exists
+    if target_sec is not None and trimmed.shape[0] > int(sr * (target_sec + crossfade_sec + 1.5)):
+        want = int(sr * (target_sec + crossfade_sec))
+        start = max(0, (trimmed.shape[0] - want) // 2)
+        trimmed = trimmed[start : start + want]
+    elif trimmed.shape[0] > int(sr * 6.0):
+        margin = int(sr * 0.75)
+        trimmed = trimmed[margin : trimmed.shape[0] - margin]
+    return _make_seamless_loop(trimmed, sr, crossfade_sec=crossfade_sec)
+
+
 def master_audio_file(
     raw_path: Path,
     out_path: Path,
@@ -163,6 +179,7 @@ def master_audio_file(
     target_rms_dbfs: float = -16.0,
     peak_ceiling_dbfs: float = -1.2,
     loop: bool = False,
+    target_loop_sec: float | None = None,
     trim_silence: bool = True,
     fade_in_ms: float = 12.0,
     fade_out_ms: float = 25.0,
@@ -178,11 +195,11 @@ def master_audio_file(
     data = data - np.mean(data, axis=0, keepdims=True)
     if mono and data.shape[1] > 1:
         data = np.mean(data, axis=1, keepdims=True)
-    if trim_silence and not loop:
-        data = _trim_silence(data, sr)
     if loop:
-        data = _make_seamless_loop(data, sr, crossfade_sec=0.8)
-    else:
+        data = _extract_loop_body(data, sr, target_sec=target_loop_sec, crossfade_sec=1.0)
+    elif trim_silence:
+        data = _trim_silence(data, sr)
+    if not loop:
         fi = min(int(sr * (fade_in_ms / 1000.0)), data.shape[0] // 4)
         fo = min(int(sr * (fade_out_ms / 1000.0)), data.shape[0] // 4)
         if fi > 1:
@@ -236,11 +253,17 @@ def generate_music(
         raise RuntimeError(f"ACE-Step environment not installed at {py}. Run deploy/install-media-engines.sh")
     with acquire_media_lock(cfg.media.lock_file):
         with tempfile.TemporaryDirectory(prefix="sh-acestep-") as td:
+            gen_duration = float(duration) + (5.0 if loop else 0.0)
+            loop_prompt = (
+                f"{prompt}, continuous steady energy throughout, seamless loopable groove, no fade out"
+                if loop
+                else prompt
+            )
             payload = {
                 "vendor_dir": os.path.expanduser(cfg.media.vendor_dir),
-                "prompt": prompt,
+                "prompt": loop_prompt,
                 "bpm": bpm,
-                "duration": duration,
+                "duration": gen_duration,
                 "seed": seed,
                 "steps": steps,
                 "tmp_dir": td,
@@ -268,6 +291,7 @@ def generate_music(
                 target_rms_dbfs=-16.0,
                 peak_ceiling_dbfs=-1.2,
                 loop=loop,
+                target_loop_sec=float(duration) if loop else None,
                 trim_silence=False,
                 mirror_to=mirror_to,
                 preview_png=preview_png,
