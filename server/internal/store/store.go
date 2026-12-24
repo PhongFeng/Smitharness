@@ -1387,6 +1387,15 @@ func (s *Store) SubmitBuildFeedback(ctx context.Context, buildID string, rating 
 	if err != nil {
 		return nil, err
 	}
+	if completeMilestone && milestoneID == "" {
+		_ = tx.QueryRow(ctx, `
+			SELECT id FROM milestones WHERE project_id=$1 AND status IN ('active','verifying','planning','awaiting_approval')
+			ORDER BY created_at DESC LIMIT 1
+		`, projectID).Scan(&milestoneID)
+		if milestoneID != "" {
+			_, _ = tx.Exec(ctx, `UPDATE builds SET milestone_id=$2 WHERE id=$1 AND milestone_id IS NULL`, buildID, milestoneID)
+		}
+	}
 	if completeMilestone && milestoneID != "" {
 		_, _ = tx.Exec(ctx, `UPDATE milestones SET status='completed', updated_at=NOW() WHERE id=$1`, milestoneID)
 		rows, qerr := tx.Query(ctx, `
