@@ -1,0 +1,5 @@
+web_bundle_max_mb: 35.0
+max_triangles_per_asset: 25000
+max_scene_triangles: 150000
+target_fps_desktop: 60
+audio_peak_max_dbfs: -0.5

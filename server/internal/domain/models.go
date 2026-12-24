@@ -1,0 +1,346 @@
+package domain
+
+import (
+	"encoding/json"
+	"time"
+)
+
+// LifecyclePhase represents a real game studio production stage.
+type LifecyclePhase string
+
+const (
+	PhaseConcept       LifecyclePhase = "concept"
+	PhasePrototype     LifecyclePhase = "prototype"
+	PhaseVerticalSlice LifecyclePhase = "vertical_slice"
+	PhaseProduction    LifecyclePhase = "production"
+	PhasePolish        LifecyclePhase = "polish"
+	PhaseLive          LifecyclePhase = "live"
+)
+
+func ValidLifecyclePhase(p LifecyclePhase) bool {
+	switch p {
+	case PhaseConcept, PhasePrototype, PhaseVerticalSlice, PhaseProduction, PhasePolish, PhaseLive:
+		return true
+	default:
+		return false
+	}
+}
+
+// TaskKind explicitly classifies the work executed by the Smitharness Agent.
+type TaskKind string
+
+const (
+	TaskBootstrap TaskKind = "bootstrap" // Initialize game Git repo from Godot 3D starter template
+	TaskPlan      TaskKind = "plan"      // Observe repo & propose Milestone plan
+	TaskExecute   TaskKind = "execute"   // Delegate discipline task to Codex or Qoder CN in worktree
+	TaskVerify    TaskKind = "verify"    // Export Godot 3D Web build & run full automated Scorecard
+	TaskReflect   TaskKind = "reflect"   // Distill lessons, update memory.md, propose skill improvements
+)
+
+func ValidTaskKind(k TaskKind) bool {
+	switch k {
+	case TaskBootstrap, TaskPlan, TaskExecute, TaskVerify, TaskReflect:
+		return true
+	default:
+		return false
+	}
+}
+
+// Discipline represents game studio craft areas.
+type Discipline string
+
+const (
+	DisciplineProduct   Discipline = "product"
+	DisciplineTech      Discipline = "tech"
+	DisciplineBlender3D Discipline = "blender_3d"
+	DisciplineAudio     Discipline = "audio"
+	DisciplineUI        Discipline = "ui"
+	DisciplineGodotDev  Discipline = "godot_dev"
+	DisciplineQA        Discipline = "qa"
+)
+
+func ValidDiscipline(d Discipline) bool {
+	switch d {
+	case DisciplineProduct, DisciplineTech, DisciplineBlender3D, DisciplineAudio, DisciplineUI, DisciplineGodotDev, DisciplineQA:
+		return true
+	default:
+		return false
+	}
+}
+
+// AgentID identifies the supported first-class subagent CLIs.
+type AgentID string
+
+const (
+	AgentCodex   AgentID = "codex"
+	AgentQoderCN AgentID = "qoder-cn"
+)
+
+func ValidAgentID(a AgentID) bool {
+	return a == AgentCodex || a == AgentQoderCN
+}
+
+type MilestoneStatus string
+
+const (
+	MilestoneDraft            MilestoneStatus = "draft"
+	MilestonePlanning         MilestoneStatus = "planning"
+	MilestoneAwaitingApproval MilestoneStatus = "awaiting_approval"
+	MilestoneActive           MilestoneStatus = "active"
+	MilestoneVerifying        MilestoneStatus = "verifying"
+	MilestoneReadyForReview   MilestoneStatus = "ready_for_review"
+	MilestoneCompleted        MilestoneStatus = "completed"
+	MilestoneArchived         MilestoneStatus = "archived"
+)
+
+type TaskStatus string
+
+const (
+	TaskPending   TaskStatus = "pending"
+	TaskQueued    TaskStatus = "queued"
+	TaskClaimed   TaskStatus = "claimed"
+	TaskRunning   TaskStatus = "running"
+	TaskVerifying TaskStatus = "verifying"
+	TaskMerged    TaskStatus = "merged"
+	TaskSucceeded TaskStatus = "succeeded"
+	TaskFailed    TaskStatus = "failed"
+	TaskBlocked   TaskStatus = "blocked"
+	TaskCancelled TaskStatus = "cancelled"
+)
+
+type RunStatus string
+
+const (
+	RunRunning   RunStatus = "running"
+	RunSucceeded RunStatus = "succeeded"
+	RunFailed    RunStatus = "failed"
+	RunTimedOut  RunStatus = "timed_out"
+	RunCancelled RunStatus = "cancelled"
+)
+
+type ProposalStatus string
+
+const (
+	ProposalPending    ProposalStatus = "pending"
+	ProposalApproved   ProposalStatus = "approved"
+	ProposalRejected   ProposalStatus = "rejected"
+	ProposalRolledBack ProposalStatus = "rolled_back"
+)
+
+// Node represents a registered compute node running the Smitharness Agent.
+type Node struct {
+	ID          string                 `json:"id"`
+	Name        string                 `json:"name"`
+	Online      bool                   `json:"online"`
+	LastSeenAt  *time.Time             `json:"last_seen_at,omitempty"`
+	Capabilities NodeCapabilities      `json:"capabilities"`
+	CreatedAt   time.Time              `json:"created_at"`
+}
+
+type NodeCapabilities struct {
+	OS            string                 `json:"os,omitempty"`
+	Arch          string                 `json:"arch,omitempty"`
+	AgentVersion  string                 `json:"agent_version,omitempty"`
+	BrainProvider string                 `json:"brain_provider,omitempty"`
+	GodotVersion  string                 `json:"godot_version,omitempty"`
+	BlenderVersion string                `json:"blender_version,omitempty"`
+	ChromeReady   bool                   `json:"chrome_ready"`
+	GitHubReady   bool                   `json:"github_ready"`
+	Agents        map[string]AgentStatus `json:"agents,omitempty"`
+}
+
+type AgentStatus struct {
+	Installed bool         `json:"installed"`
+	Account   string       `json:"account,omitempty"`
+	Version   string       `json:"version,omitempty"`
+	Quotas    []AgentQuota `json:"quotas,omitempty"`
+}
+
+type AgentQuota struct {
+	Label         string  `json:"label,omitempty"`
+	Remaining     float64 `json:"remaining"`
+	Unit          string  `json:"unit"`
+	WindowMinutes int     `json:"window_minutes,omitempty"`
+	ResetsAt      int64   `json:"resets_at,omitempty"`
+}
+
+// Project represents an individual 3D game with its own Git repository.
+type Project struct {
+	ID            string         `json:"id"`
+	Slug          string         `json:"slug"`
+	Name          string         `json:"name"`
+	Description   string         `json:"description"`
+	RepoURL       string         `json:"repo_url"`
+	DefaultBranch string         `json:"default_branch"`
+	Phase         LifecyclePhase `json:"phase"`
+	MainSHA       string         `json:"main_sha,omitempty"`
+	AutoCreateRepo bool          `json:"auto_create_repo"`
+	Bootstrapped  bool           `json:"bootstrapped"`
+	MemoryMD      string         `json:"memory_md,omitempty"`
+	DocsSnapshot  json.RawMessage `json:"docs_snapshot,omitempty"`
+	CreatedAt     time.Time      `json:"created_at"`
+	UpdatedAt     time.Time      `json:"updated_at"`
+}
+
+// Milestone groups iterative tasks toward a playable 3D build.
+type Milestone struct {
+	ID          string          `json:"id"`
+	ProjectID   string          `json:"project_id"`
+	Title       string          `json:"title"`
+	Phase       LifecyclePhase  `json:"phase"`
+	Goal        string          `json:"goal"`
+	References  json.RawMessage `json:"references,omitempty"`
+	Status      MilestoneStatus `json:"status"`
+	PlanDraft   json.RawMessage `json:"plan_draft,omitempty"`
+	PlannerAgent AgentID        `json:"planner_agent"`
+	CreatedAt   time.Time       `json:"created_at"`
+	UpdatedAt   time.Time       `json:"updated_at"`
+}
+
+// Task is an atomic unit of work inside a milestone DAG.
+type Task struct {
+	ID                 string          `json:"id"`
+	ProjectID          string          `json:"project_id"`
+	MilestoneID        string          `json:"milestone_id,omitempty"`
+	Sequence           int             `json:"sequence"`
+	Title              string          `json:"title"`
+	Kind               TaskKind        `json:"kind"`
+	Discipline         Discipline      `json:"discipline"`
+	Agent              AgentID         `json:"agent"`
+	Instructions       string          `json:"instructions"`
+	AcceptanceCriteria []string        `json:"acceptance_criteria"`
+	DependsOn          []string        `json:"depends_on"`
+	Status             TaskStatus      `json:"status"`
+	BaseSHA            string          `json:"base_sha,omitempty"`
+	CommitSHA          string          `json:"commit_sha,omitempty"`
+	MergedSHA          string          `json:"merged_sha,omitempty"`
+	AttemptCount       int             `json:"attempt_count"`
+	MaxAttempts        int             `json:"max_attempts"`
+	ErrorSummary       string          `json:"error_summary,omitempty"`
+	Payload            json.RawMessage `json:"payload,omitempty"`
+	CreatedAt          time.Time       `json:"created_at"`
+	UpdatedAt          time.Time       `json:"updated_at"`
+}
+
+// Run records one execution attempt of a Task on a compute node.
+type Run struct {
+	ID          string          `json:"id"`
+	TaskID      string          `json:"task_id"`
+	NodeID      string          `json:"node_id"`
+	Attempt     int             `json:"attempt"`
+	Status      RunStatus       `json:"status"`
+	LeaseUntil  time.Time       `json:"lease_until"`
+	StartedAt   time.Time       `json:"started_at"`
+	FinishedAt  *time.Time      `json:"finished_at,omitempty"`
+	DurationMs  int64           `json:"duration_ms"`
+	ExitCode    int             `json:"exit_code"`
+	Summary     string          `json:"summary,omitempty"`
+	Metrics     json.RawMessage `json:"metrics,omitempty"`
+	OutputJSON  json.RawMessage `json:"output_json,omitempty"`
+}
+
+// RunEvent is a structured streaming trace event for a Run.
+type RunEvent struct {
+	ID        int64           `json:"id"`
+	RunID     string          `json:"run_id"`
+	Kind      string          `json:"kind"` // system | agent | tool | harness | error | result
+	Message   string          `json:"message"`
+	Data      json.RawMessage `json:"data,omitempty"`
+	CreatedAt time.Time       `json:"created_at"`
+}
+
+// Artifact represents a stored file (web build zip, 3D turntable render, screenshot, audio clip, trace).
+type Artifact struct {
+	ID        string    `json:"id"`
+	ProjectID string    `json:"project_id"`
+	RunID     string    `json:"run_id,omitempty"`
+	BuildID   string    `json:"build_id,omitempty"`
+	Kind      string    `json:"kind"` // web_build | preview_3d | screenshot | audio | doc | trace
+	Filename  string    `json:"filename"`
+	MediaType string    `json:"media_type"`
+	SizeBytes int64     `json:"size_bytes"`
+	SHA256    string    `json:"sha256"`
+	RelPath   string    `json:"-"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// Build represents a verifiable, playable Godot 3D Web build for a milestone.
+type Build struct {
+	ID              string          `json:"id"`
+	ProjectID       string          `json:"project_id"`
+	MilestoneID     string          `json:"milestone_id,omitempty"`
+	RunID           string          `json:"run_id,omitempty"`
+	GitSHA          string          `json:"git_sha"`
+	WebArtifactID   string          `json:"web_artifact_id,omitempty"`
+	Scorecard       json.RawMessage `json:"scorecard"`
+	Previews        json.RawMessage `json:"previews,omitempty"`
+	OverallScore    float64         `json:"overall_score"`
+	Passed          bool            `json:"passed"`
+	ProducerRating  *int            `json:"producer_rating,omitempty"`
+	ProducerNotes   string          `json:"producer_notes,omitempty"`
+	CreatedAt       time.Time       `json:"created_at"`
+}
+
+// PlayTicket grants time-limited browser access to a Web 3D Build.
+type PlayTicket struct {
+	Token     string    `json:"token"`
+	BuildID   string    `json:"build_id"`
+	URL       string    `json:"url"`
+	ExpiresAt time.Time `json:"expires_at"`
+}
+
+// EvolutionProposal tracks skill/memory improvements backed by eval diffs.
+type EvolutionProposal struct {
+	ID            string          `json:"id"`
+	ProjectID     string          `json:"project_id,omitempty"`
+	SkillName     string          `json:"skill_name"`
+	FromVersion   int             `json:"from_version"`
+	ToVersion     int             `json:"to_version"`
+	Rationale     string          `json:"rationale"`
+	DiffPatch     string          `json:"diff_patch"`
+	EvalSummary   json.RawMessage `json:"eval_summary"`
+	Status        ProposalStatus  `json:"status"`
+	CreatedAt     time.Time       `json:"created_at"`
+	UpdatedAt     time.Time       `json:"updated_at"`
+}
+
+// Lesson records a distilled failure -> fix -> check entry.
+type Lesson struct {
+	ID         string     `json:"id"`
+	ProjectID  string     `json:"project_id"`
+	Discipline Discipline `json:"discipline"`
+	Agent      AgentID    `json:"agent"`
+	Symptom    string     `json:"symptom"`
+	RootCause  string     `json:"root_cause"`
+	Resolution string     `json:"resolution"`
+	CheckRule  string     `json:"check_rule,omitempty"`
+	CreatedAt  time.Time  `json:"created_at"`
+}
+
+// BenchmarkRow aggregates pass rate, rework, and duration by discipline x agent.
+type BenchmarkRow struct {
+	Discipline    Discipline `json:"discipline"`
+	Agent         AgentID    `json:"agent"`
+	TotalRuns     int        `json:"total_runs"`
+	SucceededRuns int        `json:"succeeded_runs"`
+	PassRate      float64    `json:"pass_rate"`
+	AvgDurationMs int64      `json:"avg_duration_ms"`
+}
+
+// PublicOverview is safe to display to unauthenticated visitors.
+type PublicOverview struct {
+	OnlineNodes   int                   `json:"online_nodes"`
+	TotalNodes    int                   `json:"total_nodes"`
+	ProjectCount  int                   `json:"project_count"`
+	RecentBuilds  []PublicBuildSummary  `json:"recent_builds"`
+}
+
+type PublicBuildSummary struct {
+	BuildID      string    `json:"build_id"`
+	ProjectName  string    `json:"project_name"`
+	ProjectSlug  string    `json:"project_slug"`
+	Phase        LifecyclePhase `json:"phase"`
+	OverallScore float64   `json:"overall_score"`
+	Passed       bool      `json:"passed"`
+	CreatedAt    time.Time `json:"created_at"`
+}

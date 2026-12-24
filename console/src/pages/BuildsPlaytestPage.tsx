@@ -1,0 +1,214 @@
+import { useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { api } from '../api/client';
+import type { Build, PlayTicket, Project } from '../api/types';
+
+export function BuildsPlaytestPage({ project }: { project?: Project }) {
+  const qc = useQueryClient();
+  const [selectedBuildId, setSelectedBuildId] = useState('');
+  const [ticket, setTicket] = useState<PlayTicket | null>(null);
+  const [rating, setRating] = useState(4);
+  const [notes, setNotes] = useState('');
+  const [completeMs, setCompleteMs] = useState(false);
+
+  const builds = useQuery({
+    queryKey: ['builds', project?.id],
+    queryFn: () => api.listBuilds(project?.id || ''),
+    refetchInterval: 8000,
+  });
+
+  const current: Build | undefined =
+    builds.data?.find((b) => b.id === selectedBuildId) || builds.data?.[0];
+
+  const playMut = useMutation({
+    mutationFn: (buildId: string) => api.issuePlayTicket(buildId),
+    onSuccess: (tk) => setTicket(tk),
+  });
+
+  const fbMut = useMutation({
+    mutationFn: () =>
+      api.submitFeedback(current!.id, {
+        rating,
+        notes,
+        complete_milestone: completeMs,
+        trigger_reflect: true,
+      }),
+    onSuccess: () => {
+      setNotes('');
+      qc.invalidateQueries({ queryKey: ['builds'] });
+      qc.invalidateQueries({ queryKey: ['milestones'] });
+    },
+  });
+
+  return (
+    <div className="stack">
+      <div className="card">
+        <div className="card-head">
+          <h3>Godot 3D Web 构建与试玩列表 {project ? `· ${project.name}` : ''}</h3>
+          <span className="muted">每次里程碑自动导出 WebGL 3D 包并产出量化 Scorecard</span>
+        </div>
+        <table>
+          <thead>
+            <tr>
+              <th>构建 ID</th>
+              <th>Git SHA</th>
+              <th>评分卡总分</th>
+              <th>门禁</th>
+              <th>制作人评分</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            {builds.data?.map((b) => (
+              <tr
+                key={b.id}
+                onClick={() => {
+                  setSelectedBuildId(b.id);
+                  setTicket(null);
+                }}
+                style={{ cursor: 'pointer', background: current?.id === b.id ? '#121d31' : undefined }}
+              >
+                <td className="mono">{b.id}</td>
+                <td className="mono">{b.git_sha.slice(0, 8)}</td>
+                <td className="mono">{b.overall_score.toFixed(1)} / 100</td>
+                <td>
+                  <span className={`pill ${b.passed ? 'ok' : 'err'}`}>{b.passed ? 'PASS' : 'FAIL'}</span>
+                </td>
+                <td>{b.producer_rating ? `${b.producer_rating} / 5` : '待试玩'}</td>
+                <td>
+                  <button
+                    className="btn primary"
+                    disabled={!b.web_artifact_id || playMut.isPending}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setSelectedBuildId(b.id);
+                      playMut.mutate(b.id);
+                    }}
+                  >
+                    浏览器试玩 3D
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {!builds.data?.length && <p className="muted">暂无可试玩的 Web 3D 构建。</p>}
+      </div>
+
+      {ticket && (
+        <div className="card" style={{ borderColor: 'var(--mint)' }}>
+          <div className="card-head">
+            <div>
+              <h3>在线 Godot 3D Web 试玩（有效期 2 小时）</h3>
+              <p className="muted mono">{ticket.url}</p>
+            </div>
+            <div className="row">
+              <a className="btn primary" href={ticket.url} target="_blank" rel="noreferrer">
+                新标签页全屏试玩
+              </a>
+              <button className="btn" onClick={() => setTicket(null)}>
+                关闭内嵌画面
+              </button>
+            </div>
+          </div>
+          <iframe
+            title="Godot 3D Web Playtest"
+            src={ticket.url}
+            sandbox="allow-scripts allow-pointer-lock allow-same-origin"
+            style={{ width: '100%', height: 540, border: '1px solid var(--line)', borderRadius: 10, background: '#050911' }}
+          />
+        </div>
+      )}
+
+      {current && (
+        <div className="grid-2">
+          <div className="card">
+            <div className="card-head">
+              <h3>构建量化评分卡 · {current.overall_score.toFixed(1)} / 100</h3>
+              <span className={`pill ${current.passed ? 'ok' : 'err'}`}>{current.passed ? 'RRC PASS' : 'NEEDS FIX'}</span>
+            </div>
+            <div className="stack">
+              {Object.entries(current.scorecard?.dimensions || {}).map(([key, dim]) => (
+                <div key={key} className="row" style={{ justifyContent: 'space-between', padding: '8px 0', borderBottom: '1px solid #1d2b40' }}>
+                  <strong className="mono">{key}</strong>
+                  <span className="pill info mono">
+                    {dim.score} / {dim.max}
+                  </span>
+                </div>
+              ))}
+            </div>
+
+            {current.previews?.length ? (
+              <div style={{ marginTop: 18 }}>
+                <h4 style={{ marginBottom: 10 }}>多模态产物预览（WebGL 截图 · Blender 四视角 · 音效试听）</h4>
+                <div className="preview-grid">
+                  {current.previews.map((pv, i) => (
+                    <div key={`${pv.artifact_id}-${i}`} className="preview-card">
+                      <div className="row" style={{ justifyContent: 'space-between' }}>
+                        <span className="pill">{pv.kind}</span>
+                        <span className="mono muted">{pv.label}</span>
+                      </div>
+                      {pv.kind === 'audio' ? (
+                        <audio controls style={{ width: '100%' }} src={api.artifactContentUrl(pv.artifact_id)} />
+                      ) : (
+                        <img src={api.artifactContentUrl(pv.artifact_id)} alt={pv.label} />
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+          </div>
+
+          <div className="card">
+            <div className="card-head">
+              <h3>制作人试玩反馈 → 自动触发反思进化</h3>
+            </div>
+            <form
+              className="stack"
+              onSubmit={(e) => {
+                e.preventDefault();
+                fbMut.mutate();
+              }}
+            >
+              <label>
+                试玩综合打分（1–5）
+                <select value={rating} onChange={(e) => setRating(Number(e.target.value))}>
+                  {[5, 4, 3, 2, 1].map((n) => (
+                    <option key={n} value={n}>
+                      {n} 分
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                结构化反馈（手感、3D 视觉质感、音效响度、UI 清晰度、下轮迭代需求）
+                <textarea
+                  rows={5}
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  placeholder="记录本轮体验亮点与待改进项，提交后 Smitharness 会自动执行 Reflect 提炼经验并更新项目 memory.md..."
+                  required
+                />
+              </label>
+              <label className="row" style={{ gridAutoFlow: 'column', justifyContent: 'start' }}>
+                <input
+                  type="checkbox"
+                  checked={completeMs}
+                  onChange={(e) => setCompleteMs(e.target.checked)}
+                  style={{ width: 'auto' }}
+                />
+                <span>同时将当前里程碑标记为已完成（Completed）</span>
+              </label>
+              {fbMut.error && <div className="error-banner">{(fbMut.error as Error).message}</div>}
+              {fbMut.isSuccess && <div className="pill ok">反馈已记录并已派发 Reflect 进化任务！</div>}
+              <button className="btn primary" type="submit" disabled={fbMut.isPending}>
+                {fbMut.isPending ? '提交中...' : '提交试玩反馈并触发 Reflect'}
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

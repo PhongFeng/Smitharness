@@ -1,0 +1,125 @@
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+
+DISCIPLINE_SKILLS: dict[str, list[str]] = {
+    "product": ["godot-3d-architecture"],
+    "tech": ["godot-3d-architecture"],
+    "blender_3d": ["blender-pbr-asset"],
+    "audio": ["procedural-audio"],
+    "ui": ["godot-ui-hud"],
+    "godot_dev": ["godot-3d-architecture", "godot-ui-hud"],
+    "qa": ["godot-3d-qa"],
+}
+
+
+def _read_bounded(path: Path, max_chars: int = 4000) -> str:
+    if not path.exists() or not path.is_file():
+        return ""
+    text = path.read_text(encoding="utf-8", errors="replace").strip()
+    if len(text) <= max_chars:
+        return text
+    return text[:max_chars] + "\n... [truncated]"
+
+
+def read_repo_context(repo_dir: Path) -> dict[str, Any]:
+    """Read compact project docs, manifests, and memory for Observe/Plan/Execute/Reflect."""
+    docs: dict[str, str] = {}
+    for rel in (
+        "docs/product/gdd.md",
+        "docs/product/art-bible.md",
+        "docs/product/audio-bible.md",
+        "docs/product/rrc.md",
+        "docs/tech/architecture.md",
+        "docs/tech/budgets.yaml",
+        "art/manifest.yaml",
+        "audio/manifest.yaml",
+        "ui/spec.md",
+    ):
+        content = _read_bounded(repo_dir / rel, max_chars=3000)
+        if content:
+            docs[rel] = content
+
+    memory_md = _read_bounded(repo_dir / ".smitharness/memory.md", max_chars=4000)
+    lessons_tail = ""
+    lessons_file = repo_dir / ".smitharness/lessons.jsonl"
+    if lessons_file.exists():
+        lines = [ln for ln in lessons_file.read_text(encoding="utf-8", errors="replace").splitlines() if ln.strip()]
+        lessons_tail = "\n".join(lines[-15:])
+
+    return {
+        "docs": docs,
+        "memory_md": memory_md,
+        "recent_lessons": lessons_tail,
+    }
+
+
+def load_skill_text(skills_dir: Path, repo_dir: Path, discipline: str) -> str:
+    """Load versioned SKILL.md files (project override in .smitharness/skills takes precedence)."""
+    skill_names = DISCIPLINE_SKILLS.get(discipline, ["godot-3d-architecture"])
+    chunks: list[str] = []
+    for name in skill_names:
+        proj_override = repo_dir / ".smitharness" / "skills" / name / "SKILL.md"
+        builtin = skills_dir / name / "SKILL.md"
+        chosen = proj_override if proj_override.exists() else builtin
+        if chosen.exists():
+            chunks.append(f"### Skill: {name}\n{_read_bounded(chosen, max_chars=5000)}")
+    return "\n\n".join(chunks)
+
+
+def assemble_task_prompt(
+    *,
+    repo_dir: Path,
+    skills_dir: Path,
+    task: dict[str, Any],
+    tools_hint: dict[str, str],
+) -> str:
+    """Assemble a concise, high-signal, bounded-context prompt for Codex or Qoder CN."""
+    ctx = read_repo_context(repo_dir)
+    discipline = str(task.get("discipline") or "godot_dev")
+    skill_block = load_skill_text(skills_dir, repo_dir, discipline)
+    criteria = task.get("acceptance_criteria") or []
+    criteria_md = "\n".join(f"- {c}" for c in criteria) if criteria else "- Pass automated discipline harness verification."
+
+    docs_block = "\n\n".join(f"#### {k}\n{v}" for k, v in ctx["docs"].items())
+
+    return f"""You are working as a specialist subagent inside a Smitharness Godot 3D game repository.
+Work ONLY inside the current working directory. Do NOT push to git remote or switch branches (Smitharness Merge Queue handles merging and pushing).
+
+## Task
+- Title: {task.get('title')}
+- Discipline: {discipline}
+- Instructions:
+{task.get('instructions')}
+
+## Acceptance Criteria
+{criteria_md}
+
+## Local 3D Toolchain Paths (Available on this Mac compute node)
+- Godot 4 binary: `{tools_hint.get('godot', '')}`
+- Blender 4.5 LTS binary: `{tools_hint.get('blender', '')}`
+- Smitharness verification CLI: `{tools_hint.get('harness_cli', 'smitharness-tool')}`
+  - Validate 3D GLB & render 4-angle preview: `smitharness-tool blender-verify --repo . --glb art/exports/<name>.glb`
+  - Validate audio LUFS/clipping: `smitharness-tool audio-verify --repo .`
+  - Validate Godot project & tests: `smitharness-tool godot-verify --repo .`
+
+## Active Skills
+{skill_block}
+
+## Project Memory (.smitharness/memory.md)
+{ctx['memory_md'] or '(No project memory recorded yet.)'}
+
+## Recent Project Lessons (.smitharness/lessons.jsonl)
+{ctx['recent_lessons'] or '(None yet.)'}
+
+## Current Repository Documents Snapshot
+{docs_block or '(Starter repository.)'}
+
+## Required Handoff Rules
+1. Update the relevant manifest (`art/manifest.yaml`, `audio/manifest.yaml`, or `docs/`) whenever you add or modify assets/systems.
+2. Keep Godot 3D rendering strictly compatible with `gl_compatibility` (WebGL 2.0) and mobile/browser performance budgets.
+3. Run local validation commands before finishing so your changes pass the automated Harness gate cleanly.
+4. End with a concise summary of created/updated files and verification results.
+"""

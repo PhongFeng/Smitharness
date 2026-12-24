@@ -1,0 +1,65 @@
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+
+from smitharness.client import ControlPlaneClient
+from smitharness.config import AgentConfig
+from smitharness.gitops.repo import bootstrap_game_repo
+from smitharness.kernel.loop import SmitharnessAgent
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="smitharness-agent", description="Smitharness v2 Godot 3D Game Agent")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+
+    p_chk = sub.add_parser("check", help="Probe Codex, Qoder CN, Godot 4, Blender 4.5, Chrome, and GitHub readiness")
+    p_chk.add_argument("--config", required=True)
+
+    p_run = sub.add_parser("run", help="Run the Smitharness Agent daemon connected to control plane")
+    p_run.add_argument("--config", required=True)
+
+    p_init = sub.add_parser("init-game", help="Locally bootstrap a new Godot 3D game repository")
+    p_init.add_argument("--config", required=True)
+    p_init.add_argument("--slug", required=True)
+    p_init.add_argument("--name", required=True)
+    p_init.add_argument("--repo-url", default="")
+    p_init.add_argument("--auto-create", action="store_true")
+
+    args = parser.parse_args(argv)
+    cfg = AgentConfig.load(args.config)
+
+    if args.cmd == "check":
+        agent = SmitharnessAgent(cfg)
+        caps = agent.probe_capabilities()
+        print(json.dumps(caps, ensure_ascii=False, indent=2))
+        return 0
+
+    if args.cmd == "init-game":
+        repo_dir, url, sha = bootstrap_game_repo(
+            cfg,
+            slug=args.slug,
+            name=args.name,
+            description=f"{args.name} — Godot 3D Web Game",
+            repo_url=args.repo_url,
+            auto_create_repo=args.auto_create,
+        )
+        print(json.dumps({"repo_dir": str(repo_dir), "repo_url": url, "head_sha": sha}, indent=2))
+        return 0
+
+    if args.cmd == "run":
+        token = cfg.read_node_token()
+        client = ControlPlaneClient(cfg.server_url, token, server_interface=cfg.server_interface)
+        agent = SmitharnessAgent(cfg, client=client)
+        try:
+            agent.run_forever()
+        finally:
+            client.close()
+        return 0
+
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

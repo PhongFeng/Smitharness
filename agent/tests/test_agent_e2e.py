@@ -1,0 +1,289 @@
+from __future__ import annotations
+
+import json
+import math
+import struct
+import subprocess
+import wave
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+
+from smitharness.config import AgentConfig, BrainConfig, GitHubConfig, ToolsConfig
+from smitharness.evolution.scorecard import compute_scorecard
+from smitharness.evolution.skills import SkillManager
+from smitharness.harness.audio_dsp import verify_wav_file
+from smitharness.harness.blender_pbr import verify_glb_file
+from smitharness.harness.godot_3d import GodotExportResult, GodotVerifyResult
+from smitharness.harness.web_qa import WebQAResult
+from smitharness.kernel.brain import extract_json_object
+from smitharness.kernel.loop import SmitharnessAgent
+from smitharness.subagents.base import AgentRunResult, AgentStatus, EventCallback
+
+
+def _write_synthetic_glb(path: Path, *, include_uv: bool = True, include_pbr: bool = True) -> None:
+    attrs: dict[str, int] = {"POSITION": 0}
+    if include_uv:
+        attrs["TEXCOORD_0"] = 1
+    gltf: dict[str, Any] = {
+        "asset": {"version": "2.0"},
+        "accessors": [
+            {"componentType": 5126, "count": 3, "type": "VEC3", "min": [0.0, 0.0, 0.0], "max": [1.0, 2.0, 1.0]},
+            {"componentType": 5126, "count": 3, "type": "VEC2"},
+            {"componentType": 5123, "count": 3, "type": "SCALAR"},
+        ],
+        "meshes": [{"name": "Cube", "primitives": [{"attributes": attrs, "indices": 2, "mode": 4}]}],
+        "materials": [{"name": "Mat", "pbrMetallicRoughness": {"baseColorFactor": [0.5, 0.8, 0.7, 1.0]}}] if include_pbr else [{"name": "NoPBR"}],
+        "animations": [{"name": "Spin"}],
+    }
+    jbytes = json.dumps(gltf).encode("utf-8")
+    pad = (4 - (len(jbytes) % 4)) % 4
+    jbytes += b" " * pad
+    total_len = 12 + 8 + len(jbytes)
+    blob = struct.pack("<4sIIII", b"glTF", 2, total_len, len(jbytes), 0x4E4F534A) + jbytes
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(blob)
+
+
+def _write_wav(path: Path, amplitude: float, duration_sec: float = 0.25, sr: int = 44100) -> None:
+    t = np.linspace(0.0, duration_sec, int(sr * duration_sec), endpoint=False)
+    sig = np.clip(amplitude * np.sin(2.0 * math.pi * 440.0 * t), -1.0, 1.0)
+    pcm = (sig * 32767.0).astype(np.int16)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with wave.open(str(path), "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sr)
+        wf.writeframes(pcm.tobytes())
+
+
+class FakeAdapter:
+    def __init__(self, agent_id: str = "codex") -> None:
+        self.agent_id = agent_id
+        self.display_name = f"Fake {agent_id}"
+
+    def probe(self) -> AgentStatus:
+        return AgentStatus(installed=True, account="available", version="fake-1.0")
+
+    def run(
+        self,
+        cwd: Path,
+        prompt: str,
+        *,
+        read_only: bool = False,
+        timeout_sec: int = 3600,
+        emit: EventCallback | None = None,
+    ) -> AgentRunResult:
+        if emit:
+            emit("agent", f"fake {self.agent_id} invoked (read_only={read_only})")
+        if read_only and "Milestone Plan" in prompt:
+            plan = {
+                "summary": "Build glowing 3D crystal collectible prototype",
+                "tasks": [
+                    {
+                        "key": "crystal-3d",
+                        "title": "Create glowing PBR crystal GLB",
+                        "kind": "execute",
+                        "discipline": "blender_3d",
+                        "agent": "codex",
+                        "instructions": "Export art/exports/crystal.glb",
+                        "acceptance_criteria": ["Valid PBR GLB"],
+                        "depends_on": [],
+                    },
+                    {
+                        "key": "pickup-sfx",
+                        "title": "Synthesize crystal pickup WAV",
+                        "kind": "execute",
+                        "discipline": "audio",
+                        "agent": "qoder-cn",
+                        "instructions": "Export audio/exports/pickup.wav",
+                        "acceptance_criteria": ["Zero clipping WAV"],
+                        "depends_on": [],
+                    },
+                ],
+            }
+            return AgentRunResult(exit_code=0, final_text=f"```json\n{json.dumps(plan)}\n```", duration_ms=10, tool_calls=1)
+
+        if read_only and "reflection and continuous evolution" in prompt:
+            refl = {
+                "memory_md": "# Project Memory\n- Crystal collectible uses PBR emission.\n- Pickup SFX peaked at -4 dBFS.",
+                "lessons": [
+                    {
+                        "discipline": "blender_3d",
+                        "agent": "codex",
+                        "symptom": "Initial crystal pivot was centered instead of grounded",
+                        "root_cause": "Origin not shifted to Z=0",
+                        "resolution": "Offset mesh vertices by +height/2 before export",
+                        "check_rule": "Verify bounding box min Z >= 0",
+                    }
+                ],
+                "skill_proposals": [
+                    {
+                        "skill_name": "blender-pbr-asset",
+                        "rationale": "Prevent floating or sunken 3D props on Godot ground planes",
+                        "diff_patch": "- Always check and verify mesh origin sits cleanly at Z=0 before exporting GLB.",
+                    }
+                ],
+            }
+            return AgentRunResult(exit_code=0, final_text=f"```json\n{json.dumps(refl)}\n```", duration_ms=12, tool_calls=1)
+
+        # Write real valid artifacts in worktree for execute tasks
+        if "Discipline: blender_3d" in prompt:
+            _write_synthetic_glb(cwd / "art/exports/crystal.glb", include_uv=True, include_pbr=True)
+            return AgentRunResult(exit_code=0, final_text="Exported crystal.glb", duration_ms=20, tool_calls=2)
+
+        if "Discipline: audio" in prompt:
+            _write_wav(cwd / "audio/exports/pickup.wav", amplitude=0.6)
+            return AgentRunResult(exit_code=0, final_text="Exported pickup.wav", duration_ms=15, tool_calls=2)
+
+        return AgentRunResult(exit_code=0, final_text="ok", duration_ms=5)
+
+
+def test_glb_pbr_validator(tmp_path: Path) -> None:
+    good = tmp_path / "good.glb"
+    _write_synthetic_glb(good, include_uv=True, include_pbr=True)
+    res_good = verify_glb_file(good)
+    assert res_good.passed, res_good.issues
+    assert res_good.triangles == 1
+    assert res_good.animations == ["Spin"]
+
+    bad = tmp_path / "bad.glb"
+    _write_synthetic_glb(bad, include_uv=False, include_pbr=False)
+    res_bad = verify_glb_file(bad)
+    assert not res_bad.passed
+    assert any("UV" in i for i in res_bad.issues)
+    assert any("PBR" in i for i in res_bad.issues)
+
+
+def test_wav_dsp_validator(tmp_path: Path) -> None:
+    good = tmp_path / "good.wav"
+    _write_wav(good, amplitude=0.55)
+    r_good = verify_wav_file(good)
+    assert r_good.passed, r_good.issues
+
+    clipped = tmp_path / "clipped.wav"
+    _write_wav(clipped, amplitude=1.0)
+    r_clip = verify_wav_file(clipped)
+    assert not r_clip.passed
+    assert any("clipping" in i for i in r_clip.issues)
+
+    silent = tmp_path / "silent.wav"
+    _write_wav(silent, amplitude=0.0001)
+    r_sil = verify_wav_file(silent)
+    assert not r_sil.passed
+    assert any("silent" in i for i in r_sil.issues)
+
+
+def test_extract_json_object() -> None:
+    obj = extract_json_object('Here is the plan:\n```json\n{"a": 1, "b": [2, 3]}\n```\nDone.')
+    assert obj == {"a": 1, "b": [2, 3]}
+
+
+def test_skill_manager_apply_and_rollback(tmp_path: Path) -> None:
+    repo_root = Path(__file__).resolve().parents[2]
+    mgr = SkillManager(repo_root / "skills", tmp_path / "knowledge")
+    game_repo = tmp_path / "game"
+    game_repo.mkdir()
+
+    ver1, txt1 = mgr.current_text("blender-pbr-asset", game_repo)
+    assert ver1 == 1 and "Blender" in txt1
+
+    smoke = mgr.evaluate_proposal_smoke("blender-pbr-asset", "- Must verify Z=0 origin before GLB export.")
+    assert smoke["smoke_passed"] is True
+
+    mgr.apply_project_skill_update(game_repo, "blender-pbr-asset", 2, "- Always verify Z=0 origin.", "evo_1")
+    ver2, txt2 = mgr.current_text("blender-pbr-asset", game_repo)
+    assert ver2 == 2 and "Always verify Z=0 origin" in txt2
+
+    assert mgr.rollback_project_skill(game_repo, "blender-pbr-asset", 1)
+    ver_rb, txt_rb = mgr.current_text("blender-pbr-asset", game_repo)
+    assert ver_rb == 1 and "Always verify Z=0 origin" not in txt_rb
+
+
+def test_scorecard_computation() -> None:
+    sc = compute_scorecard(
+        godot=GodotVerifyResult(passed=True, import_ok=True, tests_ok=True),
+        export=GodotExportResult(passed=True, zip_path="web-build.zip", bundle_mb=12.4, file_count=5),
+        web_qa=WebQAResult(passed=True, load_time_ms=2100, canvas_found=True, canvas_non_blank=True, pixel_stddev=28.5),
+        art_checks=[],
+        audio_checks=[],
+    )
+    assert sc.passed is True
+    assert sc.overall_score == 100.0
+
+
+def test_full_mock_agent_lifecycle_with_git_merge_queue(tmp_path: Path) -> None:
+    repo_root = Path(__file__).resolve().parents[2]
+    bare_remote = tmp_path / "remote-crystal-quest.git"
+    subprocess.run(["git", "init", "--bare", "-b", "main", str(bare_remote)], check=True, capture_output=True)
+
+    cfg = AgentConfig(
+        state_dir=str(tmp_path / "state"),
+        repo_root=str(repo_root),
+        brain=BrainConfig(provider="cli", default_cli_agent="codex"),
+        tools=ToolsConfig(godot="/nonexistent/godot", blender="/nonexistent/blender", chrome="/nonexistent/chrome"),
+        github=GitHubConfig(owner="TestOwner"),
+    )
+    adapters = {"codex": FakeAdapter("codex"), "qoder-cn": FakeAdapter("qoder-cn")}
+    agent = SmitharnessAgent(cfg, client=None, adapters=adapters)
+
+    project = {
+        "id": "proj_1",
+        "slug": "crystal-quest",
+        "name": "Crystal Quest 3D",
+        "description": "Collect glowing crystals in a 3D arena.",
+        "repo_url": str(bare_remote),
+        "default_branch": "main",
+        "phase": "prototype",
+        "auto_create_repo": False,
+    }
+
+    # 1. Bootstrap from Godot 3D starter template & push to remote
+    boot_res = agent.execute_job({"run": {"id": "run_boot"}, "task": {"kind": "bootstrap", "title": "Bootstrap", "discipline": "tech", "agent": "codex", "instructions": ""}, "project": project})
+    assert boot_res["status"] == "succeeded"
+    assert (cfg.projects_dir / "crystal-quest" / "game" / "project.godot").exists()
+
+    # 2. Plan milestone
+    plan_res = agent.execute_job({
+        "run": {"id": "run_plan"},
+        "task": {"kind": "plan", "title": "Plan M1", "discipline": "product", "agent": "codex", "instructions": "Add glowing crystal and pickup sfx"},
+        "project": project,
+        "milestone": {"title": "M1 Core Loop", "phase": "prototype", "goal": "Add glowing 3D crystal & pickup SFX"},
+    })
+    assert plan_res["status"] == "succeeded"
+    assert len(plan_res["plan_draft"]["tasks"]) == 2
+
+    # 3. Execute Blender 3D task (codex) -> PBR gate -> Merge Queue -> push remote
+    art_res = agent.execute_job({
+        "run": {"id": "run_art"},
+        "task": {"kind": "execute", "title": "Create crystal GLB", "discipline": "blender_3d", "agent": "codex", "instructions": "Make crystal.glb"},
+        "project": project,
+    })
+    assert art_res["status"] == "succeeded", art_res
+    assert art_res["metrics"]["pushed"] is True
+    assert (cfg.projects_dir / "crystal-quest" / "art/exports/crystal.glb").exists()
+
+    # 4. Execute Audio task (qoder-cn) -> DSP gate -> Merge Queue -> push remote
+    aud_res = agent.execute_job({
+        "run": {"id": "run_aud"},
+        "task": {"kind": "execute", "title": "Create pickup WAV", "discipline": "audio", "agent": "qoder-cn", "instructions": "Make pickup.wav"},
+        "project": project,
+    })
+    assert aud_res["status"] == "succeeded", aud_res
+    assert (cfg.projects_dir / "crystal-quest" / "audio/exports/pickup.wav").exists()
+
+    # 5. Reflect -> distill memory.md, lessons.jsonl & skill proposal -> push remote
+    refl_res = agent.execute_job({
+        "run": {"id": "run_refl"},
+        "task": {"kind": "reflect", "title": "Reflect M1", "discipline": "product", "agent": "codex", "instructions": "Rating 4/5: great glow, ground crystal pivot"},
+        "project": project,
+    })
+    assert refl_res["status"] == "succeeded"
+    assert len(refl_res["lessons"]) == 1
+    assert len(refl_res["proposals"]) == 1
+    assert "PBR emission" in (cfg.projects_dir / "crystal-quest" / ".smitharness/memory.md").read_text(encoding="utf-8")
+
+    # Verify bare remote has accumulated all 4 commits cleanly on main
+    log_out = subprocess.run(["git", "--git-dir", str(bare_remote), "rev-list", "--count", "main"], capture_output=True, text=True, check=True)
+    assert int(log_out.stdout.strip()) == 4

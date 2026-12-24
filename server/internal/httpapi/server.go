@@ -1,0 +1,819 @@
+package httpapi
+
+import (
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/PhongFeng/Smitharness/server/internal/domain"
+	"github.com/PhongFeng/Smitharness/server/internal/play"
+	"github.com/PhongFeng/Smitharness/server/internal/store"
+)
+
+const MaxArtifactBytes = 128 << 20 // 128 MiB
+
+type Config struct {
+	OperatorToken string
+	ArtifactDir   string
+	PlayOrigin    string
+}
+
+type Server struct {
+	store *store.Store
+	cfg   Config
+	mux   *http.ServeMux
+}
+
+func New(st *store.Store, cfg Config) *Server {
+	if cfg.PlayOrigin == "" {
+		cfg.PlayOrigin = "https://smitharness.agentrib.com"
+	}
+	s := &Server{
+		store: st,
+		cfg:   cfg,
+		mux:   http.NewServeMux(),
+	}
+	s.routes()
+	return s
+}
+
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	s.mux.ServeHTTP(w, r)
+}
+
+func (s *Server) routes() {
+	// Public health & overview
+	s.mux.HandleFunc("GET /healthz", s.handleHealth)
+	s.mux.HandleFunc("GET /api/v1/public/overview", s.handlePublicOverview)
+
+	// Operator API
+	s.mux.HandleFunc("GET /api/v1/auth/check", s.requireOperator(s.handleAuthCheck))
+	s.mux.HandleFunc("GET /api/v1/nodes", s.requireOperator(s.handleListNodes))
+	s.mux.HandleFunc("POST /api/v1/nodes", s.requireOperator(s.handleRegisterNode))
+
+	s.mux.HandleFunc("GET /api/v1/projects", s.requireOperator(s.handleListProjects))
+	s.mux.HandleFunc("POST /api/v1/projects", s.requireOperator(s.handleCreateProject))
+	s.mux.HandleFunc("GET /api/v1/projects/{id}", s.requireOperator(s.handleGetProject))
+
+	s.mux.HandleFunc("GET /api/v1/projects/{id}/milestones", s.requireOperator(s.handleListMilestones))
+	s.mux.HandleFunc("POST /api/v1/projects/{id}/milestones", s.requireOperator(s.handleCreateMilestone))
+	s.mux.HandleFunc("POST /api/v1/milestones/{id}/approve", s.requireOperator(s.handleApproveMilestone))
+
+	s.mux.HandleFunc("GET /api/v1/projects/{id}/tasks", s.requireOperator(s.handleListTasks))
+	s.mux.HandleFunc("POST /api/v1/tasks/{id}/retry", s.requireOperator(s.handleRetryTask))
+	s.mux.HandleFunc("GET /api/v1/tasks/{id}/runs", s.requireOperator(s.handleListTaskRuns))
+	s.mux.HandleFunc("GET /api/v1/runs/{id}/events", s.requireOperator(s.handleListRunEvents))
+	s.mux.HandleFunc("GET /api/v1/runs/{id}/stream", s.requireOperatorQueryAllowed(s.handleStreamRunEvents))
+
+	s.mux.HandleFunc("GET /api/v1/builds", s.requireOperator(s.handleListBuilds))
+	s.mux.HandleFunc("GET /api/v1/builds/{id}", s.requireOperator(s.handleGetBuild))
+	s.mux.HandleFunc("POST /api/v1/builds/{id}/play-ticket", s.requireOperator(s.handleIssuePlayTicket))
+	s.mux.HandleFunc("POST /api/v1/builds/{id}/feedback", s.requireOperator(s.handleSubmitFeedback))
+
+	s.mux.HandleFunc("GET /api/v1/artifacts/{id}/content", s.requireOperatorQueryAllowed(s.handleArtifactContent))
+
+	s.mux.HandleFunc("GET /api/v1/evolution/lessons", s.requireOperator(s.handleListLessons))
+	s.mux.HandleFunc("GET /api/v1/evolution/proposals", s.requireOperator(s.handleListProposals))
+	s.mux.HandleFunc("POST /api/v1/evolution/proposals/{id}/decision", s.requireOperator(s.handleDecideProposal))
+	s.mux.HandleFunc("GET /api/v1/evolution/benchmarks", s.requireOperator(s.handleBenchmarks))
+
+	// Node (Smitharness Agent) API
+	s.mux.HandleFunc("POST /api/v1/node/heartbeat", s.requireNode(s.handleNodeHeartbeat))
+	s.mux.HandleFunc("POST /api/v1/node/claim", s.requireNode(s.handleNodeClaim))
+	s.mux.HandleFunc("POST /api/v1/node/runs/{id}/events", s.requireNode(s.handleNodeEvent))
+	s.mux.HandleFunc("POST /api/v1/node/runs/{id}/artifacts", s.requireNode(s.handleNodeUploadArtifact))
+	s.mux.HandleFunc("POST /api/v1/node/runs/{id}/complete", s.requireNode(s.handleNodeCompleteRun))
+	s.mux.HandleFunc("GET /api/v1/node/evolution/proposals", s.requireNode(s.handleNodeListProposals))
+
+	// Playable Godot 3D Web builds (signed ticket)
+	s.mux.HandleFunc("GET /play/{ticket}", s.handlePlayRedirect)
+	s.mux.HandleFunc("GET /play/{ticket}/{path...}", s.handlePlayFile)
+}
+
+// ---------- Auth Middleware ----------
+
+func bearerToken(r *http.Request) string {
+	h := strings.TrimSpace(r.Header.Get("Authorization"))
+	if len(h) > 7 && strings.EqualFold(h[:7], "Bearer ") {
+		return strings.TrimSpace(h[7:])
+	}
+	return ""
+}
+
+func (s *Server) validOperatorToken(tok string) bool {
+	if s.cfg.OperatorToken == "" || tok == "" {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(tok), []byte(s.cfg.OperatorToken)) == 1
+}
+
+func (s *Server) requireOperator(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !s.validOperatorToken(bearerToken(r)) {
+			writeErr(w, http.StatusUnauthorized, "operator authentication required")
+			return
+		}
+		next(w, r)
+	}
+}
+
+func (s *Server) requireOperatorQueryAllowed(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		tok := bearerToken(r)
+		if tok == "" {
+			tok = strings.TrimSpace(r.URL.Query().Get("token"))
+		}
+		if !s.validOperatorToken(tok) {
+			writeErr(w, http.StatusUnauthorized, "operator authentication required")
+			return
+		}
+		next(w, r)
+	}
+}
+
+type nodeHandler func(w http.ResponseWriter, r *http.Request, node domain.Node)
+
+func (s *Server) requireNode(next nodeHandler) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		tok := bearerToken(r)
+		if tok == "" {
+			writeErr(w, http.StatusUnauthorized, "node authentication required")
+			return
+		}
+		node, err := s.store.AuthenticateNode(r.Context(), tok)
+		if err != nil {
+			writeErr(w, http.StatusUnauthorized, "invalid node token")
+			return
+		}
+		next(w, r, node)
+	}
+}
+
+// ---------- Public Handlers ----------
+
+func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
+	if err := s.store.Ping(r.Context()); err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"status": "degraded", "error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ok", "version": "2.0.0"})
+}
+
+func (s *Server) handlePublicOverview(w http.ResponseWriter, r *http.Request) {
+	ov, err := s.store.GetPublicOverview(r.Context())
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, ov)
+}
+
+func (s *Server) handleAuthCheck(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{"authenticated": true})
+}
+
+// ---------- Operator Handlers ----------
+
+func (s *Server) handleListNodes(w http.ResponseWriter, r *http.Request) {
+	nodes, err := s.store.ListNodes(r.Context())
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"nodes": nodes})
+}
+
+func (s *Server) handleRegisterNode(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Name string `json:"name"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	node, token, err := s.store.RegisterNode(r.Context(), body.Name)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"node": node, "token": token})
+}
+
+func (s *Server) handleListProjects(w http.ResponseWriter, r *http.Request) {
+	projects, err := s.store.ListProjects(r.Context())
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"projects": projects})
+}
+
+func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Slug           string `json:"slug"`
+		Name           string `json:"name"`
+		Description    string `json:"description"`
+		RepoURL        string `json:"repo_url"`
+		DefaultBranch  string `json:"default_branch"`
+		AutoCreateRepo bool   `json:"auto_create_repo"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	proj, bootTask, err := s.store.CreateProject(r.Context(), store.CreateProjectInput{
+		Slug:           body.Slug,
+		Name:           body.Name,
+		Description:    body.Description,
+		RepoURL:        body.RepoURL,
+		DefaultBranch:  body.DefaultBranch,
+		AutoCreateRepo: body.AutoCreateRepo,
+	})
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"project": proj, "bootstrap_task": bootTask})
+}
+
+func (s *Server) handleGetProject(w http.ResponseWriter, r *http.Request) {
+	proj, err := s.store.GetProject(r.Context(), r.PathValue("id"))
+	if errors.Is(err, store.ErrNotFound) {
+		writeErr(w, http.StatusNotFound, "project not found")
+		return
+	}
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, proj)
+}
+
+func (s *Server) handleListMilestones(w http.ResponseWriter, r *http.Request) {
+	proj, err := s.store.GetProject(r.Context(), r.PathValue("id"))
+	if errors.Is(err, store.ErrNotFound) {
+		writeErr(w, http.StatusNotFound, "project not found")
+		return
+	}
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	list, err := s.store.ListMilestones(r.Context(), proj.ID)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"milestones": list})
+}
+
+func (s *Server) handleCreateMilestone(w http.ResponseWriter, r *http.Request) {
+	proj, err := s.store.GetProject(r.Context(), r.PathValue("id"))
+	if errors.Is(err, store.ErrNotFound) {
+		writeErr(w, http.StatusNotFound, "project not found")
+		return
+	}
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	var body struct {
+		Title        string                `json:"title"`
+		Phase        domain.LifecyclePhase `json:"phase"`
+		Goal         string                `json:"goal"`
+		References   json.RawMessage       `json:"references"`
+		PlannerAgent domain.AgentID        `json:"planner_agent"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	ms, planTask, err := s.store.CreateMilestoneAndPlan(r.Context(), store.CreateMilestoneInput{
+		ProjectID:    proj.ID,
+		Title:        body.Title,
+		Phase:        body.Phase,
+		Goal:         body.Goal,
+		References:   body.References,
+		PlannerAgent: body.PlannerAgent,
+	})
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"milestone": ms, "plan_task": planTask})
+}
+
+func (s *Server) handleApproveMilestone(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Tasks []store.PlannedTaskSpec `json:"tasks"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	tasks, err := s.store.ApproveMilestone(r.Context(), r.PathValue("id"), body.Tasks)
+	if errors.Is(err, store.ErrNotFound) {
+		writeErr(w, http.StatusNotFound, "milestone not found")
+		return
+	}
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"tasks": tasks})
+}
+
+func (s *Server) handleListTasks(w http.ResponseWriter, r *http.Request) {
+	proj, err := s.store.GetProject(r.Context(), r.PathValue("id"))
+	if errors.Is(err, store.ErrNotFound) {
+		writeErr(w, http.StatusNotFound, "project not found")
+		return
+	}
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	msID := strings.TrimSpace(r.URL.Query().Get("milestone_id"))
+	tasks, err := s.store.ListTasks(r.Context(), proj.ID, msID)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"tasks": tasks})
+}
+
+func (s *Server) handleRetryTask(w http.ResponseWriter, r *http.Request) {
+	t, err := s.store.RetryTask(r.Context(), r.PathValue("id"))
+	if errors.Is(err, store.ErrNotFound) {
+		writeErr(w, http.StatusNotFound, "task not found")
+		return
+	}
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, t)
+}
+
+func (s *Server) handleListTaskRuns(w http.ResponseWriter, r *http.Request) {
+	runs, err := s.store.ListRunsForTask(r.Context(), r.PathValue("id"))
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"runs": runs})
+}
+
+func (s *Server) handleListRunEvents(w http.ResponseWriter, r *http.Request) {
+	afterID, _ := strconv.ParseInt(r.URL.Query().Get("after_id"), 10, 64)
+	events, err := s.store.ListRunEvents(r.Context(), r.PathValue("id"), afterID)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"events": events})
+}
+
+func (s *Server) handleStreamRunEvents(w http.ResponseWriter, r *http.Request) {
+	runID := r.PathValue("id")
+	afterID, _ := strconv.ParseInt(r.URL.Query().Get("after_id"), 10, 64)
+
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		writeErr(w, http.StatusInternalServerError, "streaming unsupported")
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Connection", "keep-alive")
+	w.Header().Set("X-Accel-Buffering", "no")
+
+	subCh, cancel := s.store.SubscribeRun(runID)
+	defer cancel()
+
+	// Replay backlog first
+	history, err := s.store.ListRunEvents(r.Context(), runID, afterID)
+	if err == nil {
+		for _, ev := range history {
+			if ev.ID > afterID {
+				afterID = ev.ID
+			}
+			sendSSE(w, ev)
+		}
+		flusher.Flush()
+	}
+
+	ticker := time.NewTicker(15 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case ev := <-subCh:
+			if ev.ID <= afterID {
+				continue
+			}
+			afterID = ev.ID
+			sendSSE(w, ev)
+			flusher.Flush()
+		case <-ticker.C:
+			_, _ = io.WriteString(w, ": ping\n\n")
+			flusher.Flush()
+		}
+	}
+}
+
+func sendSSE(w http.ResponseWriter, ev domain.RunEvent) {
+	b, err := json.Marshal(ev)
+	if err != nil {
+		return
+	}
+	_, _ = fmt.Fprintf(w, "id: %d\nevent: run_event\ndata: %s\n\n", ev.ID, b)
+}
+
+func (s *Server) handleListBuilds(w http.ResponseWriter, r *http.Request) {
+	projectID := strings.TrimSpace(r.URL.Query().Get("project_id"))
+	if projectID != "" {
+		if proj, err := s.store.GetProject(r.Context(), projectID); err == nil {
+			projectID = proj.ID
+		}
+	}
+	builds, err := s.store.ListBuilds(r.Context(), projectID)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"builds": builds})
+}
+
+func (s *Server) handleGetBuild(w http.ResponseWriter, r *http.Request) {
+	b, err := s.store.GetBuild(r.Context(), r.PathValue("id"))
+	if errors.Is(err, store.ErrNotFound) {
+		writeErr(w, http.StatusNotFound, "build not found")
+		return
+	}
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, b)
+}
+
+func (s *Server) handleIssuePlayTicket(w http.ResponseWriter, r *http.Request) {
+	ticket, err := s.store.IssuePlayTicket(r.Context(), r.PathValue("id"), s.cfg.PlayOrigin, 2*time.Hour)
+	if errors.Is(err, store.ErrNotFound) {
+		writeErr(w, http.StatusNotFound, "build not found")
+		return
+	}
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusCreated, ticket)
+}
+
+func (s *Server) handleSubmitFeedback(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Rating            int    `json:"rating"`
+		Notes             string `json:"notes"`
+		CompleteMilestone bool   `json:"complete_milestone"`
+		TriggerReflect    *bool  `json:"trigger_reflect"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if body.Rating < 1 || body.Rating > 5 {
+		writeErr(w, http.StatusBadRequest, "rating must be between 1 and 5")
+		return
+	}
+	reflect := true
+	if body.TriggerReflect != nil {
+		reflect = *body.TriggerReflect
+	}
+	task, err := s.store.SubmitBuildFeedback(r.Context(), r.PathValue("id"), body.Rating, body.Notes, body.CompleteMilestone, reflect)
+	if errors.Is(err, store.ErrNotFound) {
+		writeErr(w, http.StatusNotFound, "build not found")
+		return
+	}
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"status": "recorded", "reflect_task": task})
+}
+
+func (s *Server) handleArtifactContent(w http.ResponseWriter, r *http.Request) {
+	art, err := s.store.GetArtifact(r.Context(), r.PathValue("id"))
+	if errors.Is(err, store.ErrNotFound) {
+		writeErr(w, http.StatusNotFound, "artifact not found")
+		return
+	}
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	fullPath := filepath.Join(s.cfg.ArtifactDir, filepath.FromSlash(art.RelPath))
+	f, err := os.Open(fullPath)
+	if err != nil {
+		writeErr(w, http.StatusNotFound, "artifact file missing")
+		return
+	}
+	defer f.Close()
+	if art.MediaType != "" {
+		w.Header().Set("Content-Type", art.MediaType)
+	}
+	w.Header().Set("Content-Disposition", fmt.Sprintf(`inline; filename=%q`, filepath.Base(art.Filename)))
+	http.ServeContent(w, r, art.Filename, art.CreatedAt, f)
+}
+
+func (s *Server) handleListLessons(w http.ResponseWriter, r *http.Request) {
+	projectID := strings.TrimSpace(r.URL.Query().Get("project_id"))
+	if projectID != "" {
+		if proj, err := s.store.GetProject(r.Context(), projectID); err == nil {
+			projectID = proj.ID
+		}
+	}
+	lessons, err := s.store.ListLessons(r.Context(), projectID)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"lessons": lessons})
+}
+
+func (s *Server) handleListProposals(w http.ResponseWriter, r *http.Request) {
+	projectID := strings.TrimSpace(r.URL.Query().Get("project_id"))
+	props, err := s.store.ListEvolutionProposals(r.Context(), projectID)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"proposals": props})
+}
+
+func (s *Server) handleDecideProposal(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Status domain.ProposalStatus `json:"status"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	prop, err := s.store.DecideEvolutionProposal(r.Context(), r.PathValue("id"), body.Status)
+	if errors.Is(err, store.ErrNotFound) {
+		writeErr(w, http.StatusNotFound, "proposal not found")
+		return
+	}
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, prop)
+}
+
+func (s *Server) handleBenchmarks(w http.ResponseWriter, r *http.Request) {
+	rows, err := s.store.GetBenchmarks(r.Context())
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"benchmarks": rows})
+}
+
+// ---------- Node (Smitharness Agent) Handlers ----------
+
+func (s *Server) handleNodeHeartbeat(w http.ResponseWriter, r *http.Request, node domain.Node) {
+	var body struct {
+		Capabilities domain.NodeCapabilities `json:"capabilities"`
+		ActiveRunID  string                  `json:"active_run_id"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err := s.store.HeartbeatNode(r.Context(), node.ID, body.Capabilities, body.ActiveRunID); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "server_time": time.Now().UTC()})
+}
+
+func (s *Server) handleNodeClaim(w http.ResponseWriter, r *http.Request, node domain.Node) {
+	job, err := s.store.ClaimNextTask(r.Context(), node.ID)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if job == nil {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	writeJSON(w, http.StatusOK, job)
+}
+
+func (s *Server) handleNodeEvent(w http.ResponseWriter, r *http.Request, _ domain.Node) {
+	var body struct {
+		Kind    string          `json:"kind"`
+		Message string          `json:"message"`
+		Data    json.RawMessage `json:"data"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if body.Kind == "" {
+		body.Kind = "agent"
+	}
+	ev, err := s.store.AppendRunEvent(r.Context(), r.PathValue("id"), body.Kind, body.Message, body.Data)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusCreated, ev)
+}
+
+func (s *Server) handleNodeUploadArtifact(w http.ResponseWriter, r *http.Request, _ domain.Node) {
+	runID := r.PathValue("id")
+	projectID := strings.TrimSpace(r.URL.Query().Get("project_id"))
+	kind := strings.TrimSpace(r.URL.Query().Get("kind"))
+	filename := filepath.Base(strings.TrimSpace(r.URL.Query().Get("filename")))
+	mediaType := strings.TrimSpace(r.URL.Query().Get("media_type"))
+	expectedSHA := strings.TrimSpace(r.URL.Query().Get("sha256"))
+
+	if projectID == "" || kind == "" || filename == "" || filename == "." || filename == "/" {
+		writeErr(w, http.StatusBadRequest, "project_id, kind, and filename query params are required")
+		return
+	}
+	if mediaType == "" {
+		mediaType = "application/octet-stream"
+	}
+	if err := os.MkdirAll(filepath.Join(s.cfg.ArtifactDir, projectID), 0o700); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	tmp, err := os.CreateTemp(filepath.Join(s.cfg.ArtifactDir, projectID), "upload-*.tmp")
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	tmpPath := tmp.Name()
+	defer func() {
+		if tmpPath != "" {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+
+	h := sha256.New()
+	limited := io.LimitReader(r.Body, MaxArtifactBytes+1)
+	written, err := io.Copy(io.MultiWriter(tmp, h), limited)
+	_ = tmp.Close()
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "failed reading artifact body")
+		return
+	}
+	if written > MaxArtifactBytes {
+		writeErr(w, http.StatusRequestEntityTooLarge, "artifact exceeds max size")
+		return
+	}
+	actualSHA := hex.EncodeToString(h.Sum(nil))
+	if expectedSHA != "" && !strings.EqualFold(expectedSHA, actualSHA) {
+		writeErr(w, http.StatusBadRequest, "sha256 mismatch")
+		return
+	}
+
+	relPath := filepath.ToSlash(filepath.Join(projectID, fmt.Sprintf("%s_%s_%s", runID, actualSHA[:12], filename)))
+	finalPath := filepath.Join(s.cfg.ArtifactDir, filepath.FromSlash(relPath))
+	if err := os.Rename(tmpPath, finalPath); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	tmpPath = ""
+
+	art, err := s.store.CreateArtifact(r.Context(), domain.Artifact{
+		ProjectID: projectID,
+		RunID:     runID,
+		Kind:      kind,
+		Filename:  filename,
+		MediaType: mediaType,
+		SizeBytes: written,
+		SHA256:    actualSHA,
+		RelPath:   relPath,
+	})
+	if err != nil {
+		_ = os.Remove(finalPath)
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusCreated, art)
+}
+
+func (s *Server) handleNodeCompleteRun(w http.ResponseWriter, r *http.Request, node domain.Node) {
+	var body struct {
+		Status       domain.RunStatus            `json:"status"`
+		ExitCode     int                         `json:"exit_code"`
+		Summary      string                      `json:"summary"`
+		BaseSHA      string                      `json:"base_sha"`
+		CommitSHA    string                      `json:"commit_sha"`
+		MergedSHA    string                      `json:"merged_sha"`
+		RepoURL      string                      `json:"repo_url"`
+		MemoryMD     string                      `json:"memory_md"`
+		DocsSnapshot json.RawMessage             `json:"docs_snapshot"`
+		Metrics      json.RawMessage             `json:"metrics"`
+		OutputJSON   json.RawMessage             `json:"output_json"`
+		PlanDraft    json.RawMessage             `json:"plan_draft"`
+		Build        *store.CreateBuildInput     `json:"build"`
+		Lessons      []store.CreateLessonInput   `json:"lessons"`
+		Proposals    []store.CreateProposalInput `json:"proposals"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if body.Status == "" {
+		body.Status = domain.RunSucceeded
+	}
+	err := s.store.CompleteRun(r.Context(), r.PathValue("id"), node.ID, store.CompleteRunInput{
+		Status:       body.Status,
+		ExitCode:     body.ExitCode,
+		Summary:      body.Summary,
+		BaseSHA:      body.BaseSHA,
+		CommitSHA:    body.CommitSHA,
+		MergedSHA:    body.MergedSHA,
+		RepoURL:      body.RepoURL,
+		MemoryMD:     body.MemoryMD,
+		DocsSnapshot: body.DocsSnapshot,
+		Metrics:      body.Metrics,
+		OutputJSON:   body.OutputJSON,
+		PlanDraft:    body.PlanDraft,
+		BuildInput:   body.Build,
+		Lessons:      body.Lessons,
+		Proposals:    body.Proposals,
+	})
+	if errors.Is(err, store.ErrNotFound) {
+		writeErr(w, http.StatusNotFound, "run not found")
+		return
+	}
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) handleNodeListProposals(w http.ResponseWriter, r *http.Request, _ domain.Node) {
+	props, err := s.store.ListEvolutionProposals(r.Context(), strings.TrimSpace(r.URL.Query().Get("project_id")))
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"proposals": props})
+}
+
+// ---------- Playable Godot 3D Web Handlers ----------
+
+func (s *Server) handlePlayRedirect(w http.ResponseWriter, r *http.Request) {
+	http.Redirect(w, r, "/play/"+r.PathValue("ticket")+"/", http.StatusTemporaryRedirect)
+}
+
+func (s *Server) handlePlayFile(w http.ResponseWriter, r *http.Request) {
+	art, err := s.store.ResolvePlayTicket(r.Context(), r.PathValue("ticket"))
+	if err != nil {
+		http.Error(w, "play link expired or invalid", http.StatusNotFound)
+		return
+	}
+	zipPath := filepath.Join(s.cfg.ArtifactDir, filepath.FromSlash(art.RelPath))
+	play.ServeZipFile(w, r, zipPath, r.PathValue("path"))
+}
+
+// ---------- Helpers ----------
+
+func decodeJSON(r *http.Request, dst any) error {
+	dec := json.NewDecoder(io.LimitReader(r.Body, 4<<20))
+	if err := dec.Decode(dst); err != nil {
+		return fmt.Errorf("invalid JSON body: %w", err)
+	}
+	return nil
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func writeErr(w http.ResponseWriter, status int, msg string) {
+	writeJSON(w, status, map[string]string{"error": msg})
+}

@@ -1,0 +1,30 @@
+server_url: https://smitharness.agentrib.com
+server_interface: en1
+token_file: ~/.smitharness/node.token
+state_dir: ~/.smitharness
+repo_root: ~/.smitharness/repo
+poll_interval_sec: 3.0
+heartbeat_interval_sec: 15.0
+task_timeout_sec: 3600
+
+brain:
+  provider: cli
+  default_cli_agent: codex
+  # Optional direct OpenAI-compatible API mode:
+  # provider: openai_compatible
+  # base_url: https://api.openai.com/v1
+  # model: gpt-5
+  # api_key_env: OPENAI_API_KEY
+
+tools:
+  godot: /Applications/Godot.app/Contents/MacOS/Godot
+  blender: /Applications/Blender.app/Contents/MacOS/Blender
+  chrome: /Applications/Google Chrome.app/Contents/MacOS/Google Chrome
+  codex: /Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex
+  qoder_cn: /Users/phong/.local/bin/qoderclicn
+
+github:
+  owner: PhongFeng
+  token_file: ~/.smitharness/github.token
+  ssh_key: ~/.ssh/smitharness_github
+  visibility: private

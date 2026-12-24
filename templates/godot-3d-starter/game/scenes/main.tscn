@@ -1,0 +1,182 @@
+[gd_scene load_steps=13 format=3]
+
+[ext_resource type="Script" path="res://scripts/main.gd" id="1_main"]
+[ext_resource type="Script" path="res://scripts/player_controller.gd" id="2_player"]
+
+[sub_resource type="ProceduralSkyMaterial" id="SkyMat_1"]
+sky_top_color = Color(0.07, 0.14, 0.28, 1)
+sky_horizon_color = Color(0.24, 0.42, 0.56, 1)
+ground_bottom_color = Color(0.04, 0.06, 0.1, 1)
+ground_horizon_color = Color(0.12, 0.2, 0.3, 1)
+
+[sub_resource type="Sky" id="Sky_1"]
+sky_material = SubResource("SkyMat_1")
+
+[sub_resource type="Environment" id="Env_1"]
+background_mode = 2
+sky = SubResource("Sky_1")
+ambient_light_source = 3
+tonemap_mode = 2
+
+[sub_resource type="BoxMesh" id="FloorMesh_1"]
+size = Vector3(20, 0.5, 20)
+
+[sub_resource type="StandardMaterial3D" id="FloorMat_1"]
+albedo_color = Color(0.15, 0.2, 0.28, 1)
+roughness = 0.72
+metallic = 0.1
+
+[sub_resource type="BoxShape3D" id="FloorCol_1"]
+size = Vector3(20, 0.5, 20)
+
+[sub_resource type="BoxMesh" id="BeaconMesh_1"]
+size = Vector3(1.2, 1.2, 1.2)
+
+[sub_resource type="StandardMaterial3D" id="BeaconMat_1"]
+albedo_color = Color(0.39, 0.88, 0.78, 1)
+metallic = 0.35
+roughness = 0.25
+emission_enabled = true
+emission = Color(0.2, 0.75, 0.65, 1)
+emission_energy_multiplier = 0.8
+
+[sub_resource type="CapsuleMesh" id="PlayerMesh_1"]
+radius = 0.4
+height = 1.4
+
+[sub_resource type="StandardMaterial3D" id="PlayerMat_1"]
+albedo_color = Color(0.95, 0.62, 0.28, 1)
+roughness = 0.4
+
+[sub_resource type="CapsuleShape3D" id="PlayerCol_1"]
+radius = 0.4
+height = 1.4
+
+[node name="Main" type="Node3D"]
+script = ExtResource("1_main")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Env_1")
+
+[node name="Sun" type="DirectionalLight3D" parent="."]
+transform = Transform3D(0.866, -0.353, 0.353, 0, 0.707, 0.707, -0.5, -0.612, 0.612, 0, 10, 0)
+shadow_enabled = true
+light_energy = 1.35
+
+[node name="Camera3D" type="Camera3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 0.819, 0.573, 0, -0.573, 0.819, 0, 7.5, 11.5)
+current = true
+fov = 52.0
+
+[node name="World" type="Node3D" parent="."]
+
+[node name="Ground" type="StaticBody3D" parent="World"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.25, 0)
+
+[node name="MeshInstance3D" type="MeshInstance3D" parent="World/Ground"]
+mesh = SubResource("FloorMesh_1")
+surface_material_override/0 = SubResource("FloorMat_1")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="World/Ground"]
+shape = SubResource("FloorCol_1")
+
+[node name="Beacon" type="MeshInstance3D" parent="World"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.4, -2.5)
+mesh = SubResource("BeaconMesh_1")
+surface_material_override/0 = SubResource("BeaconMat_1")
+
+[node name="Player" type="CharacterBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.0, 3.0)
+script = ExtResource("2_player")
+
+[node name="BodyMesh" type="MeshInstance3D" parent="Player"]
+mesh = SubResource("PlayerMesh_1")
+surface_material_override/0 = SubResource("PlayerMat_1")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Player"]
+shape = SubResource("PlayerCol_1")
+
+[node name="UI" type="CanvasLayer" parent="."]
+
+[node name="HUD" type="MarginContainer" parent="UI"]
+anchors_preset = 10
+anchor_right = 1.0
+offset_bottom = 52.0
+theme_override_constants/margin_left = 20
+theme_override_constants/margin_top = 14
+theme_override_constants/margin_right = 20
+
+[node name="TopBar" type="HBoxContainer" parent="UI/HUD"]
+layout_mode = 2
+
+[node name="ScoreLabel" type="Label" parent="UI/HUD/TopBar"]
+layout_mode = 2
+text = "SCORE: 0  |  BEST: 0"
+
+[node name="HintLabel" type="Label" parent="UI/HUD/TopBar"]
+layout_mode = 2
+size_flags_horizontal = 10
+text = "WASD Move · Space Jump · Esc Pause"
+
+[node name="MenuOverlay" type="CenterContainer" parent="UI"]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+
+[node name="Card" type="PanelContainer" parent="UI/MenuOverlay"]
+custom_minimum_size = Vector2(360, 180)
+layout_mode = 2
+
+[node name="VBox" type="VBoxContainer" parent="UI/MenuOverlay/Card"]
+layout_mode = 2
+alignment = 1
+
+[node name="Title" type="Label" parent="UI/MenuOverlay/Card/VBox"]
+layout_mode = 2
+text = "Smitharness 3D Starter"
+horizontal_alignment = 1
+
+[node name="StartButton" type="Button" parent="UI/MenuOverlay/Card/VBox"]
+layout_mode = 2
+text = "Start 3D Prototype"
+
+[node name="PauseOverlay" type="CenterContainer" parent="UI"]
+visible = false
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+
+[node name="Card" type="PanelContainer" parent="UI/PauseOverlay"]
+custom_minimum_size = Vector2(340, 200)
+layout_mode = 2
+
+[node name="VBox" type="VBoxContainer" parent="UI/PauseOverlay/Card"]
+layout_mode = 2
+alignment = 1
+
+[node name="PauseTitle" type="Label" parent="UI/PauseOverlay/Card/VBox"]
+layout_mode = 2
+text = "Paused"
+horizontal_alignment = 1
+
+[node name="VolumeLabel" type="Label" parent="UI/PauseOverlay/Card/VBox"]
+layout_mode = 2
+text = "Master Volume"
+
+[node name="VolumeSlider" type="HSlider" parent="UI/PauseOverlay/Card/VBox"]
+layout_mode = 2
+max_value = 1.0
+step = 0.05
+value = 0.85
+
+[node name="ResumeButton" type="Button" parent="UI/PauseOverlay/Card/VBox"]
+layout_mode = 2
+text = "Resume"
+
+[node name="RestartButton" type="Button" parent="UI/PauseOverlay/Card/VBox"]
+layout_mode = 2
+text = "Restart"
+
+[connection signal="pressed" from="UI/MenuOverlay/Card/VBox/StartButton" to="." method="_on_start_pressed"]
+[connection signal="pressed" from="UI/PauseOverlay/Card/VBox/ResumeButton" to="." method="_on_resume_pressed"]
+[connection signal="pressed" from="UI/PauseOverlay/Card/VBox/RestartButton" to="." method="_on_restart_pressed"]

@@ -1,0 +1,333 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Smitharness 是 AI 原生、多模态、可进化的 Godot 3D 游戏开发 Agent。通过控制台调度 Codex 与 Qoder CN，控制 Blender PBR 建模动画、代码生成音效与 UI，以独立 Git 仓库持续迭代可在线试玩的 3D 游戏。">
+  <meta name="theme-color" content="#080d17">
+  <title>Smitharness · AI 原生、可进化的 Godot 3D 游戏开发 Agent</title>
+  <link rel="canonical" href="https://smitharness.agentrib.com/">
+  <link rel="icon" href="./favicon.svg" type="image/svg+xml">
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #070b14;
+      --surface: #0f1726;
+      --surface-2: #141f33;
+      --line: #23324a;
+      --ink: #eef4ff;
+      --muted: #9aa8c0;
+      --mint: #65e1c7;
+      --cyan: #58b8ff;
+      --amber: #f5b963;
+      --max: 1140px;
+      font-family: Inter, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      background:
+        radial-gradient(ellipse 65% 42% at 82% 0%, #152b4a55 0, transparent 60%),
+        radial-gradient(ellipse 50% 35% at 10% 100%, #0d3a3440 0, transparent 58%),
+        var(--bg);
+      color: var(--ink);
+      line-height: 1.65;
+    }
+    a { color: inherit; text-decoration: none; }
+    h1, h2, h3, p { margin: 0; }
+    .wrap { width: min(var(--max), calc(100% - 48px)); margin-inline: auto; }
+    header {
+      position: sticky; top: 0; z-index: 20;
+      backdrop-filter: blur(12px);
+      background: #070b14cc;
+      border-bottom: 1px solid #1a263b;
+    }
+    .nav {
+      min-height: 68px;
+      display: flex; align-items: center; justify-content: space-between; gap: 20px;
+    }
+    .brand { display: inline-flex; align-items: center; gap: 10px; font-size: 20px; font-weight: 760; letter-spacing: -.03em; }
+    .brand img { width: 28px; height: 28px; }
+    .brand span { color: var(--mint); }
+    .nav-links { display: flex; align-items: center; gap: 24px; font-size: 14px; color: var(--muted); }
+    .nav-links a:hover { color: var(--mint); }
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+      min-height: 42px; padding: 0 18px; border-radius: 10px;
+      font-size: 14px; font-weight: 650; border: 1px solid var(--line);
+      transition: .18s ease;
+    }
+    .btn.primary { background: var(--mint); border-color: var(--mint); color: #05191a; }
+    .btn.primary:hover { background: #94f3df; }
+    .btn.secondary { background: var(--surface); color: var(--ink); }
+    .btn.secondary:hover { border-color: var(--mint); color: var(--mint); }
+
+    .hero { padding: 84px 0 76px; border-bottom: 1px solid #1a263b; }
+    .hero-grid { display: grid; grid-template-columns: 1.12fr 0.88fr; gap: 48px; align-items: center; }
+    .eyebrow {
+      display: inline-flex; align-items: center; gap: 10px;
+      color: var(--mint); font-size: 12.5px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase;
+    }
+    .eyebrow::before { content: ""; width: 22px; height: 1px; background: var(--mint); }
+    .hero h1 { font-size: clamp(36px, 4.5vw, 58px); line-height: 1.14; letter-spacing: -.04em; margin: 16px 0 20px; }
+    .hero h1 em { font-style: normal; color: var(--mint); display: block; }
+    .lead { color: var(--muted); font-size: 16.5px; max-width: 38em; }
+    .actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 28px; }
+    .pills { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 22px; }
+    .pill {
+      font-size: 12px; color: var(--muted); border: 1px solid var(--line);
+      background: #0c1424; border-radius: 999px; padding: 4px 12px;
+    }
+
+    .panel {
+      border: 1px solid #2b3c58; border-radius: 16px;
+      background: linear-gradient(155deg, #131e33, #0b1220 75%);
+      box-shadow: 0 24px 70px #00000066; overflow: hidden;
+    }
+    .panel-head {
+      padding: 16px 20px; border-bottom: 1px solid var(--line);
+      display: flex; align-items: center; justify-content: space-between; font-size: 13px; color: var(--muted);
+    }
+    .dot-live { display: inline-flex; align-items: center; gap: 7px; color: var(--mint); font-weight: 600; }
+    .dot-live::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--mint); box-shadow: 0 0 10px var(--mint); }
+    .loop-list { list-style: none; margin: 0; padding: 18px 20px 22px; display: grid; gap: 10px; }
+    .loop-item {
+      display: grid; grid-template-columns: 74px minmax(0, 1fr) auto; gap: 12px; align-items: center;
+      padding: 11px 13px; border: 1px solid #24334b; border-radius: 10px; background: #0a111f;
+    }
+    .loop-phase { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; color: var(--mint); font-weight: 700; }
+    .loop-item strong { display: block; font-size: 14px; }
+    .loop-item span { display: block; font-size: 12.5px; color: var(--muted); }
+    .badge {
+      font-size: 11px; padding: 2px 8px; border-radius: 999px;
+      border: 1px solid var(--line); color: var(--muted); white-space: nowrap;
+    }
+    .badge.accent { border-color: #2b5a52; color: var(--mint); background: #0c2623; }
+
+    section { padding: 72px 0; border-bottom: 1px solid #1a263b; }
+    section h2 { font-size: clamp(26px, 3vw, 38px); letter-spacing: -.03em; margin: 10px 0 14px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; margin-top: 30px; }
+    .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; margin-top: 30px; }
+    .card {
+      padding: 24px; border-radius: 14px; border: 1px solid var(--line);
+      background: var(--surface); transition: border-color .18s;
+    }
+    .card:hover { border-color: #3a5277; }
+    .card-kicker { font-size: 12px; font-weight: 700; color: var(--mint); letter-spacing: .06em; text-transform: uppercase; }
+    .card h3 { font-size: 18px; margin: 8px 0 10px; }
+    .card p { font-size: 14px; color: var(--muted); }
+    .card code {
+      display: inline-block; margin-top: 12px; padding: 4px 10px; border-radius: 6px;
+      background: #09101c; border: 1px solid #223048; color: var(--cyan);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px;
+    }
+
+    .arch-flow { display: grid; grid-template-columns: 1fr 28px 1fr 28px 1fr; gap: 8px; align-items: stretch; margin-top: 30px; }
+    .arch-arrow { display: flex; align-items: center; justify-content: center; color: var(--mint); font-size: 20px; }
+    .stats-bar {
+      margin-top: 28px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px;
+    }
+    .stat { padding: 18px 20px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); }
+    .stat b { display: block; font-size: 28px; color: var(--mint); line-height: 1.2; }
+    .stat span { font-size: 13px; color: var(--muted); }
+
+    footer { padding: 30px 0 42px; color: var(--muted); font-size: 13.5px; }
+    .foot-row { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 16px; }
+    .foot-links { display: flex; gap: 20px; }
+    .foot-links a:hover { color: var(--mint); }
+
+    @media (max-width: 900px) {
+      .hero-grid, .grid-3, .grid-2, .arch-flow { grid-template-columns: 1fr; }
+      .arch-arrow { transform: rotate(90deg); padding: 4px 0; }
+      .stats-bar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .nav-links { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="wrap nav">
+      <a class="brand" href="#top">
+        <img src="./favicon.svg" alt="Smitharness">
+        Smith<span>arness</span>
+      </a>
+      <nav class="nav-links">
+        <a href="#pipeline">3D 制作管线</a>
+        <a href="#architecture">系统架构</a>
+        <a href="#evolution">可进化机制</a>
+        <a href="https://github.com/PhongFeng/Smitharness" target="_blank" rel="noreferrer">GitHub</a>
+      </nav>
+      <a class="btn primary" href="/console/">进入控制台</a>
+    </div>
+  </header>
+
+  <main id="top">
+    <section class="hero">
+      <div class="wrap hero-grid">
+        <div>
+          <div class="eyebrow">AI-Native · Multimodal · Evolvable</div>
+          <h1>专注 Godot 3D 的<em>可进化游戏开发 Agent</em></h1>
+          <p class="lead">
+            Smitharness 部署在本地算力节点上，以极简 AI 原生内核驱动真实游戏公司迭代流程：为每款游戏建立独立 Git 仓库，协同 <strong>Codex CLI</strong> 与 <strong>Qoder CN CLI</strong>，调用 Blender PBR 制作 3D 模型与动画、代码生成音效与 UI，自动导出 WebGL 3D 试玩包并通过量化评分卡持续进化。
+          </p>
+          <div class="actions">
+            <a class="btn primary" href="/console/">打开 Smitharness 控制台</a>
+            <a class="btn secondary" href="https://github.com/PhongFeng/Smitharness" target="_blank" rel="noreferrer">查看开源仓库</a>
+          </div>
+          <div class="pills">
+            <span class="pill">Godot 4 3D · WebGL 2.0</span>
+            <span class="pill">Blender 4.5 LTS · PBR + 动画</span>
+            <span class="pill">Python DSP 音效合成</span>
+            <span class="pill">Codex CLI + Qoder CN CLI</span>
+            <span class="pill">独立 Git 仓库持续迭代</span>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <span class="dot-live">AI-Native Agent Kernel Loop</span>
+            <span id="live-node-pill">实时状态加载中...</span>
+          </div>
+          <ol class="loop-list">
+            <li class="loop-item">
+              <span class="loop-phase">OBSERVE</span>
+              <div><strong>读取游戏仓现状与记忆</strong><span>GDD、技术文档、manifest 与 .smitharness/memory.md</span></div>
+              <span class="badge">Git Main</span>
+            </li>
+            <li class="loop-item">
+              <span class="loop-phase">PLAN</span>
+              <div><strong>生成里程碑待办任务图</strong><span>按概念 / 原型 / 切片 / 量产拆解小粒度任务并由制作人审批</span></div>
+              <span class="badge accent">人在回路</span>
+            </li>
+            <li class="loop-item">
+              <span class="loop-phase">DELEGATE</span>
+              <div><strong>双一级子 Agent 协同制作</strong><span>隔离 Worktree 调度 Codex CLI 与 Qoder CN CLI 完成 3D / 音效 / UI / 代码</span></div>
+              <span class="badge">2 Agents</span>
+            </li>
+            <li class="loop-item">
+              <span class="loop-phase">VERIFY</span>
+              <div><strong>确定性 Harness 硬校验与合并</strong><span>Blender PBR、音频响度、Godot 测试、Chrome WebGL 实测与自动合并队列</span></div>
+              <span class="badge accent">Scorecard</span>
+            </li>
+            <li class="loop-item">
+              <span class="loop-phase">REFLECT</span>
+              <div><strong>经验沉淀与技能进化</strong><span>写入 lessons.jsonl、优化版本化 SKILL.md 并支持回归对比与回滚</span></div>
+              <span class="badge">Evolvable</span>
+            </li>
+          </ol>
+        </div>
+      </div>
+
+      <div class="wrap stats-bar" aria-label="实时概览">
+        <div class="stat"><b id="stat-nodes">-</b><span>在线算力节点</span></div>
+        <div class="stat"><b id="stat-projects">-</b><span>托管 3D 游戏项目</span></div>
+        <div class="stat"><b id="stat-builds">-</b><span>最近验证 Web 3D 构建</span></div>
+        <div class="stat"><b>2</b><span>深度集成一级 Agent（Codex / Qoder CN）</span></div>
+      </div>
+    </section>
+
+    <section id="pipeline">
+      <div class="wrap">
+        <div class="eyebrow">Godot 3D Production Harness</div>
+        <h2>端到端 3D 游戏资产与可试玩管线</h2>
+        <p class="lead">不是一次性瀑布生成 Demo，而是将 3D 美术、动画、音效、UI、代码与验证工具沉淀为可复现脚本，全部受每款游戏的独立 Git 仓库版本管控。</p>
+
+        <div class="grid-3">
+          <div class="card">
+            <div class="card-kicker">3D Art & Animation</div>
+            <h3>Blender PBR 自动化流程</h3>
+            <p>Agent 编写可复现的 Blender <code>bpy</code> 脚本完成建模、UV 展开、PBR Metallic-Roughness 材质与骨骼动画，无头导出 <code>.glb</code>，自动校验面数与 PBR 并渲染四视角转盘预览图。</p>
+            <code>art/blender/*.py → art/exports/*.glb</code>
+          </div>
+          <div class="card">
+            <div class="card-kicker">Procedural Audio</div>
+            <h3>代码生成音效与响度门禁</h3>
+            <p>使用 Python DSP（NumPy / SciPy）确定性合成 3D 交互音效与循环环境音，导出 44.1 kHz WAV，自动执行零削波（&lt; -0.3 dBFS）与非静音响度质检。</p>
+            <code>audio/scripts/*.py → audio/exports/*.wav</code>
+          </div>
+          <div class="card">
+            <div class="card-kicker">Godot 4 3D · WebGL</div>
+            <h3>UI 生成与浏览器即点即玩</h3>
+            <p>每个游戏从 Godot 4 Compatibility 3D 模板起步，内置菜单/HUD/暂停/存档/自动化测试；每次里程碑自动导出 WebGL 3D 包，经 Chrome 无头启动截图验收并生成安全试玩链接。</p>
+            <code>game/ → WebGL 2.0 /play/{ticket}/</code>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="architecture">
+      <div class="wrap">
+        <div class="eyebrow">Three-Tier Architecture</div>
+        <h2>极简内核，控制面与算力节点解耦</h2>
+        <p class="lead">参考现代 Agent Harness Engineering 最佳实践：服务器专注状态机与门禁，算力节点专注 AI 规划、工具执行与多模态验证，游戏源码与资产全部通过 Git 交接与演进。</p>
+
+        <div class="arch-flow">
+          <div class="card">
+            <div class="card-kicker">01 · Control Console</div>
+            <h3>官网与制作人控制台</h3>
+            <p>在 <code>/console/</code> 管理每款 3D 游戏、提出里程碑目标、审核任务图、观看 SSE 实时执行轨迹、在浏览器直接试玩 3D 构建并提交结构化反馈。</p>
+          </div>
+          <div class="arch-arrow">→</div>
+          <div class="card">
+            <div class="card-kicker">02 · Go Control Plane</div>
+            <h3>轻量级服务器控制面</h3>
+            <p>Go 单二进制 + PostgreSQL，管理显式状态机、租约恢复、构建评分卡、多模态预览、签名 3D 试玩路由与技能进化审批。</p>
+          </div>
+          <div class="arch-arrow">→</div>
+          <div class="card">
+            <div class="card-kicker">03 · Compute Node Agent</div>
+            <h3>Python Smitharness Agent</h3>
+            <p>常驻 Mac 算力节点，主动心跳领单，在隔离 Git Worktree 调度 Codex CLI / Qoder CN CLI，经 Harness 门禁校验后自动合并入 <code>main</code> 并推送 GitHub。</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="evolution">
+      <div class="wrap">
+        <div class="eyebrow">Continuous Evolution</div>
+        <h2>记忆、经验、技能优化与量化评估</h2>
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-kicker">Git-Versioned Memory & Skills</div>
+            <h3>越做越稳的项目记忆与技能库</h3>
+            <p>每次缺陷返工与制作人试玩反馈都会触发 <code>Reflect</code>，提炼结构化经验至 <code>.smitharness/lessons.jsonl</code>、刷新 <code>memory.md</code>，并针对高频问题提出版本化 <code>SKILL.md</code> 优化补丁，经评测与制作人审批生效，支持一键回滚。</p>
+          </div>
+          <div class="card">
+            <div class="card-kicker">Scorecards & Agent Benchmarks</div>
+            <h3>可量化评分卡与双 Agent 基准</h3>
+            <p>拒绝「Agent 自己说做好了」：每次构建生成 0–100 分多维评分卡，并按策划、Blender 3D、音效、UI、Godot 开发、QA 等学科持续追踪 Codex CLI 与 Qoder CN CLI 的通过率与耗时。</p>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap foot-row">
+      <div><strong>Smitharness v2</strong> · AI 原生、多模态、可进化的 Godot 3D 游戏开发 Agent</div>
+      <div class="foot-links">
+        <a href="/console/">控制台</a>
+        <a href="https://github.com/PhongFeng/Smitharness" target="_blank" rel="noreferrer">GitHub</a>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    fetch('/api/v1/public/overview')
+      .then(r => r.ok ? r.json() : null)
+      .then(d => {
+        if (!d) return;
+        document.getElementById('stat-nodes').textContent = `${d.online_nodes} / ${d.total_nodes}`;
+        document.getElementById('stat-projects').textContent = String(d.project_count ?? 0);
+        document.getElementById('stat-builds').textContent = String((d.recent_builds || []).length);
+        document.getElementById('live-node-pill').textContent =
+          d.online_nodes > 0 ? `算力节点在线 (${d.online_nodes})` : '等待算力节点上线';
+      })
+      .catch(() => {
+        document.getElementById('live-node-pill').textContent = '控制面就绪';
+      });
+  </script>
+</body>
+</html>

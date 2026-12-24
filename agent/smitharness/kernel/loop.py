@@ -1,0 +1,609 @@
+from __future__ import annotations
+
+import json
+import platform
+import shutil
+import subprocess
+import tempfile
+import threading
+import time
+from pathlib import Path
+from typing import Any
+
+from smitharness import __version__
+from smitharness.client import ControlPlaneClient
+from smitharness.config import AgentConfig
+from smitharness.evolution.memory import append_lessons, read_memory, write_memory
+from smitharness.evolution.scorecard import compute_scorecard
+from smitharness.evolution.skills import SkillManager
+from smitharness.gitops.merge_queue import MergeQueue
+from smitharness.gitops.repo import bootstrap_game_repo
+from smitharness.harness.audio_dsp import verify_audio_directory
+from smitharness.harness.blender_pbr import verify_art_directory
+from smitharness.harness.godot_3d import export_godot_web, verify_godot_project
+from smitharness.harness.web_qa import verify_web_build
+from smitharness.kernel.brain import build_brain
+from smitharness.kernel.context import assemble_task_prompt, read_repo_context
+from smitharness.kernel.trace import TraceLogger
+from smitharness.subagents import CodexAdapter, QoderCNAdapter, SubagentAdapter
+
+
+PLAN_SYSTEM_PROMPT = """You are Smitharness, an AI-native Godot 3D game director and technical producer.
+Observe the current Godot 3D repository, project memory, lessons, and producer goal.
+Produce a small, high-signal Milestone Plan of concrete, independently verifiable tasks (typically 2 to 6 tasks, 15-60 min each).
+Available disciplines: product, tech, blender_3d, audio, ui, godot_dev, qa.
+Available first-class agents: "codex", "qoder-cn".
+Rules:
+1. Keep tasks focused and ordered with clear dependencies (e.g., blender_3d & audio can run in parallel after product/tech, then godot_dev/ui integrates them).
+2. Always keep Godot 3D assets compatible with WebGL 2.0 (gl_compatibility, low-to-mid poly PBR .glb, procedural .wav audio).
+3. Output strict JSON with schema:
+{
+  "summary": "one-paragraph milestone strategy",
+  "tasks": [
+    {
+      "key": "short-kebab-key",
+      "title": "concise task title",
+      "kind": "execute",
+      "discipline": "blender_3d | audio | ui | godot_dev | product | tech",
+      "agent": "codex | qoder-cn",
+      "instructions": "exact files to create/modify and verification steps",
+      "acceptance_criteria": ["measurable criterion 1", "measurable criterion 2"],
+      "depends_on": ["prior-key"]
+    }
+  ]
+}"""
+
+REFLECT_SYSTEM_PROMPT = """You are Smitharness's reflection and continuous evolution engine.
+Analyze the latest build Scorecard, producer playtest feedback, and repository context.
+Extract durable engineering/design lessons, produce a compact updated project memory (.smitharness/memory.md),
+and optionally propose targeted Skill optimizations (only when backed by concrete evidence).
+Output strict JSON with schema:
+{
+  "memory_md": "compact updated markdown for .smitharness/memory.md (under 3500 chars)",
+  "lessons": [
+    {
+      "discipline": "blender_3d | audio | ui | godot_dev | qa | product | tech",
+      "agent": "codex | qoder-cn",
+      "symptom": "what went wrong or what feedback was raised",
+      "root_cause": "underlying cause",
+      "resolution": "concrete fix or pattern to follow",
+      "check_rule": "deterministic check or rule to prevent regression"
+    }
+  ],
+  "skill_proposals": [
+    {
+      "skill_name": "godot-3d-architecture | blender-pbr-asset | procedural-audio | godot-ui-hud | godot-3d-qa",
+      "rationale": "why this skill update improves pass rate or game quality",
+      "diff_patch": "concise markdown bullet rules to append to SKILL.md"
+    }
+  ]
+}"""
+
+
+class SmitharnessAgent:
+    """Minimal AI-native Agent runtime running on the compute node (mac-mini)."""
+
+    def __init__(
+        self,
+        cfg: AgentConfig,
+        client: ControlPlaneClient | None = None,
+        adapters: dict[str, SubagentAdapter] | None = None,
+    ) -> None:
+        self.cfg = cfg
+        self.cfg.state_path.mkdir(parents=True, exist_ok=True)
+        self.client = client
+        self.adapters: dict[str, SubagentAdapter] = adapters or {
+            "codex": CodexAdapter(cfg.tools.codex),
+            "qoder-cn": QoderCNAdapter(cfg.tools.qoder_cn),
+        }
+        self.brain = build_brain(cfg.brain, self.adapters)
+        self.merge_queue = MergeQueue(cfg.worktrees_dir)
+        self.skills = SkillManager(cfg.skills_dir, cfg.knowledge_dir)
+        self._active_run_id = ""
+        self._stop = threading.Event()
+
+    def probe_capabilities(self) -> dict[str, Any]:
+        godot_ver = self._cmd_first_line(self.cfg.tools.godot, "--version")
+        blender_ver = self._cmd_first_line(self.cfg.tools.blender, "--background", "--version")
+        chrome_ok = Path(self.cfg.tools.chrome).exists()
+        gh_ok = bool(self.cfg.read_github_token()) or Path(self.cfg.github.ssh_key).expanduser().exists()
+        agents_status = {aid: ad.probe().to_dict() for aid, ad in self.adapters.items()}
+        return {
+            "os": platform.system().lower(),
+            "arch": platform.machine().lower(),
+            "agent_version": __version__,
+            "brain_provider": f"{self.cfg.brain.provider}:{self.cfg.brain.default_cli_agent if self.cfg.brain.provider == 'cli' else self.cfg.brain.model}",
+            "godot_version": godot_ver,
+            "blender_version": blender_ver,
+            "chrome_ready": chrome_ok,
+            "github_ready": gh_ok,
+            "agents": agents_status,
+        }
+
+    @staticmethod
+    def _cmd_first_line(exe: str, *args: str) -> str:
+        if not exe or not Path(exe).exists():
+            return ""
+        try:
+            res = subprocess.run([exe, *args], capture_output=True, text=True, timeout=10)
+            lines = [ln.strip() for ln in res.stdout.splitlines() if ln.strip()]
+            return lines[0] if lines else ""
+        except Exception:
+            return ""
+
+    def run_forever(self) -> None:
+        assert self.client is not None, "ControlPlaneClient is required for daemon loop"
+        caps_cache: dict[str, Any] = self.probe_capabilities()
+        last_probe = time.monotonic()
+
+        def _heartbeat_loop() -> None:
+            nonlocal caps_cache, last_probe
+            while not self._stop.is_set():
+                try:
+                    if time.monotonic() - last_probe > 120:
+                        caps_cache = self.probe_capabilities()
+                        last_probe = time.monotonic()
+                    self.client.heartbeat(caps_cache, active_run_id=self._active_run_id)
+                except Exception as exc:
+                    print(f"[heartbeat] error: {exc}", flush=True)
+                self._stop.wait(self.cfg.heartbeat_interval_sec)
+
+        hb_thread = threading.Thread(target=_heartbeat_loop, daemon=True)
+        hb_thread.start()
+        print(f"smitharness-agent v{__version__} connected to {self.cfg.server_url}", flush=True)
+
+        try:
+            while not self._stop.is_set():
+                try:
+                    job = self.client.claim()
+                except Exception as exc:
+                    print(f"[claim] error: {exc}", flush=True)
+                    self._stop.wait(self.cfg.poll_interval_sec)
+                    continue
+
+                if not job:
+                    self._stop.wait(self.cfg.poll_interval_sec)
+                    continue
+
+                run_id = job["run"]["id"]
+                self._active_run_id = run_id
+                try:
+                    result_payload = self.execute_job(job)
+                    self.client.complete_run(run_id, result_payload)
+                except Exception as exc:
+                    self.client.emit_event(run_id, "error", f"Unhandled job failure: {exc}")
+                    try:
+                        self.client.complete_run(
+                            run_id,
+                            {"status": "failed", "exit_code": 1, "summary": str(exc)},
+                        )
+                    except Exception as report_exc:
+                        print(f"[complete_run] failed to report error: {report_exc}", flush=True)
+                finally:
+                    self._active_run_id = ""
+        finally:
+            self._stop.set()
+            hb_thread.join(timeout=5)
+
+    def execute_job(self, job: dict[str, Any]) -> dict[str, Any]:
+        run = job["run"]
+        task = job["task"]
+        project = job["project"]
+        milestone = job.get("milestone") or {}
+        run_id = run["id"]
+        kind = task["kind"]
+        slug = project["slug"]
+        trace = TraceLogger(self.cfg.traces_dir / f"{run_id}.jsonl", run_id)
+
+        def emit(ev_kind: str, msg: str, data: dict[str, Any] | None = None) -> None:
+            trace.record(kind, ev_kind, msg, data)
+            if self.client is not None:
+                self.client.emit_event(run_id, ev_kind, msg, data)
+
+        emit("system", f"Starting {kind} task '{task['title']}' for game '{slug}'")
+
+        if kind == "bootstrap":
+            return self._handle_bootstrap(project, emit)
+
+        # Ensure project repo exists locally
+        repo_dir = self.cfg.projects_dir / slug
+        if not repo_dir.exists():
+            repo_dir, _, _ = bootstrap_game_repo(
+                self.cfg,
+                slug=slug,
+                name=project["name"],
+                description=project.get("description", ""),
+                repo_url=project.get("repo_url", ""),
+                default_branch=project.get("default_branch", "main"),
+                auto_create_repo=bool(project.get("auto_create_repo")),
+            )
+
+        if kind == "plan":
+            return self._handle_plan(repo_dir, project, milestone, task, emit)
+        if kind == "execute":
+            return self._handle_execute(repo_dir, project, task, run_id, emit)
+        if kind == "verify":
+            return self._handle_verify(repo_dir, project, task, run_id, emit)
+        if kind == "reflect":
+            return self._handle_reflect(repo_dir, project, task, run_id, emit)
+
+        raise ValueError(f"Unsupported task kind: {kind}")
+
+    def _handle_bootstrap(self, project: dict[str, Any], emit: Any) -> dict[str, Any]:
+        repo_dir, resolved_url, head_sha = bootstrap_game_repo(
+            self.cfg,
+            slug=project["slug"],
+            name=project["name"],
+            description=project.get("description", ""),
+            repo_url=project.get("repo_url", ""),
+            default_branch=project.get("default_branch", "main"),
+            auto_create_repo=bool(project.get("auto_create_repo")),
+        )
+        ctx = read_repo_context(repo_dir)
+        emit("system", f"Bootstrapped game repo at {repo_dir} (HEAD {head_sha[:8]}, remote={resolved_url or 'local-only'})")
+        return {
+            "status": "succeeded",
+            "exit_code": 0,
+            "summary": f"Initialized Godot 3D starter repository at {head_sha[:8]}",
+            "base_sha": head_sha,
+            "commit_sha": head_sha,
+            "merged_sha": head_sha,
+            "repo_url": resolved_url,
+            "memory_md": ctx["memory_md"],
+            "docs_snapshot": ctx["docs"],
+        }
+
+    def _handle_plan(
+        self,
+        repo_dir: Path,
+        project: dict[str, Any],
+        milestone: dict[str, Any],
+        task: dict[str, Any],
+        emit: Any,
+    ) -> dict[str, Any]:
+        ctx = read_repo_context(repo_dir)
+        user_prompt = (
+            f"Game: {project['name']} (slug={project['slug']}, phase={milestone.get('phase', project.get('phase'))})\n"
+            f"Milestone Title: {milestone.get('title', task['title'])}\n"
+            f"Producer Goal:\n{milestone.get('goal', task['instructions'])}\n\n"
+            f"Project Memory:\n{ctx['memory_md'] or '(none)'}\n\n"
+            f"Recent Lessons:\n{ctx['recent_lessons'] or '(none)'}\n\n"
+            f"Repository Docs:\n{json.dumps(ctx['docs'], ensure_ascii=False)[:6000]}"
+        )
+        emit("system", f"Observing repository and drafting milestone plan via {task.get('agent', 'codex')}")
+        plan_obj = self.brain.complete_json(
+            cwd=repo_dir,
+            system_prompt=PLAN_SYSTEM_PROMPT,
+            user_prompt=user_prompt,
+            preferred_agent=task.get("agent"),
+            emit=lambda k, m: emit(k, m),
+        )
+        tasks_list = plan_obj.get("tasks") or []
+        if not isinstance(tasks_list, list) or not tasks_list:
+            raise RuntimeError("Planner returned an empty tasks list")
+        emit("result", f"Proposed {len(tasks_list)} tasks for producer approval")
+        return {
+            "status": "succeeded",
+            "exit_code": 0,
+            "summary": str(plan_obj.get("summary") or f"Drafted {len(tasks_list)} tasks"),
+            "plan_draft": plan_obj,
+            "memory_md": ctx["memory_md"],
+            "docs_snapshot": ctx["docs"],
+        }
+
+    def _handle_execute(
+        self,
+        repo_dir: Path,
+        project: dict[str, Any],
+        task: dict[str, Any],
+        run_id: str,
+        emit: Any,
+    ) -> dict[str, Any]:
+        slug = project["slug"]
+        branch = project.get("default_branch", "main")
+        agent_id = task.get("agent") or "codex"
+        adapter = self.adapters.get(agent_id)
+        if adapter is None:
+            raise RuntimeError(f"Unknown subagent '{agent_id}' (supported: codex, qoder-cn)")
+
+        wt_dir, base_sha = self.merge_queue.create_worktree(repo_dir, slug, run_id, default_branch=branch)
+        emit("system", f"Prepared isolated worktree at {wt_dir.name} (base {base_sha[:8]})")
+        try:
+            prompt = assemble_task_prompt(
+                repo_dir=wt_dir,
+                skills_dir=self.cfg.skills_dir,
+                task=task,
+                tools_hint={
+                    "godot": self.cfg.tools.godot,
+                    "blender": self.cfg.tools.blender,
+                    "harness_cli": shutil.which("smitharness-tool") or "smitharness-tool",
+                },
+            )
+            emit("system", f"Delegating discipline={task['discipline']} to {agent_id}")
+            res = adapter.run(
+                wt_dir,
+                prompt,
+                read_only=False,
+                timeout_sec=self.cfg.task_timeout_sec,
+                emit=lambda k, m: emit(k, m),
+            )
+            if res.exit_code != 0:
+                return {
+                    "status": "failed",
+                    "exit_code": res.exit_code,
+                    "summary": "; ".join(res.errors) or f"{agent_id} exited {res.exit_code}",
+                    "base_sha": base_sha,
+                    "metrics": {"duration_ms": res.duration_ms, "tool_calls": res.tool_calls},
+                }
+
+            # Deterministic discipline-level verification before entering Merge Queue
+            gate_ok, gate_summary, gate_artifacts = self._verify_discipline_gate(wt_dir, project["id"], task["discipline"], run_id, emit)
+            if not gate_ok:
+                return {
+                    "status": "failed",
+                    "exit_code": 2,
+                    "summary": f"Harness gate rejected changes: {gate_summary}",
+                    "base_sha": base_sha,
+                    "metrics": {"duration_ms": res.duration_ms, "tool_calls": res.tool_calls},
+                }
+
+            merge = self.merge_queue.commit_and_merge(
+                repo_dir,
+                wt_dir,
+                slug,
+                run_id,
+                commit_message=f"{task['discipline']}: {task['title']} ({agent_id})",
+                default_branch=branch,
+            )
+            ctx = read_repo_context(repo_dir)
+            emit("system", f"Merged commit {merge.merged_sha[:8]} into {branch} (pushed={merge.pushed}, files={len(merge.changed_files)})")
+            return {
+                "status": "succeeded",
+                "exit_code": 0,
+                "summary": f"Completed & merged {len(merge.changed_files)} changed files ({merge.merged_sha[:8]}). {gate_summary}",
+                "base_sha": merge.base_sha,
+                "commit_sha": merge.commit_sha,
+                "merged_sha": merge.merged_sha,
+                "memory_md": ctx["memory_md"],
+                "docs_snapshot": ctx["docs"],
+                "metrics": {
+                    "duration_ms": res.duration_ms,
+                    "tool_calls": res.tool_calls,
+                    "changed_files": len(merge.changed_files),
+                    "pushed": merge.pushed,
+                },
+                "output_json": {"changed_files": merge.changed_files, "previews": gate_artifacts},
+            }
+        finally:
+            self.merge_queue.cleanup_worktree(repo_dir, wt_dir, slug, run_id)
+
+    def _verify_discipline_gate(
+        self,
+        wt_dir: Path,
+        project_id: str,
+        discipline: str,
+        run_id: str,
+        emit: Any,
+    ) -> tuple[bool, str, list[dict[str, Any]]]:
+        uploaded: list[dict[str, Any]] = []
+        if discipline == "blender_3d":
+            checks = verify_art_directory(wt_dir, blender_bin=self.cfg.tools.blender, render_previews=True)
+            for c in checks:
+                if c.preview_png and self.client is not None:
+                    p = wt_dir / c.preview_png
+                    if p.exists():
+                        art = self.client.upload_artifact(run_id, project_id, "preview_3d", p, "image/png")
+                        uploaded.append({"artifact_id": art["id"], "kind": "preview_3d", "label": p.name})
+            failed = [c for c in checks if not c.passed]
+            emit("harness", f"Blender PBR gate: {len(checks) - len(failed)}/{len(checks)} GLBs passed")
+            if failed:
+                return False, "; ".join(f"{Path(f.path).name}: {f.issues}" for f in failed), uploaded
+            return True, f"Blender PBR verified ({len(checks)} GLB)", uploaded
+
+        if discipline == "audio":
+            checks = verify_audio_directory(wt_dir)
+            for c in checks:
+                if self.client is not None and Path(c.path).exists():
+                    p = Path(c.path)
+                    art = self.client.upload_artifact(run_id, project_id, "audio", p, "audio/wav")
+                    uploaded.append({"artifact_id": art["id"], "kind": "audio", "label": p.name})
+            failed = [c for c in checks if not c.passed]
+            emit("harness", f"Audio DSP gate: {len(checks) - len(failed)}/{len(checks)} WAVs passed")
+            if failed:
+                return False, "; ".join(f"{Path(f.path).name}: {f.issues}" for f in failed), uploaded
+            return True, f"Audio DSP verified ({len(checks)} WAV)", uploaded
+
+        if discipline in ("godot_dev", "ui", "tech"):
+            if Path(self.cfg.tools.godot).exists():
+                gv = verify_godot_project(self.cfg.tools.godot, wt_dir)
+                emit("harness", f"Godot headless verify: passed={gv.passed} errors={len(gv.errors)}")
+                if not gv.passed:
+                    return False, "; ".join(gv.errors[:5]), uploaded
+                return True, "Godot headless import & tests passed", uploaded
+        return True, "Discipline checks skipped/passed", uploaded
+
+    def _handle_verify(
+        self,
+        repo_dir: Path,
+        project: dict[str, Any],
+        task: dict[str, Any],
+        run_id: str,
+        emit: Any,
+    ) -> dict[str, Any]:
+        slug = project["slug"]
+        branch = project.get("default_branch", "main")
+        wt_dir, base_sha = self.merge_queue.create_worktree(repo_dir, slug, run_id, default_branch=branch)
+        tmp_out = Path(tempfile.mkdtemp(prefix=f"sh-verify-{run_id}-"))
+        try:
+            emit("harness", "Step 1/4: Verifying Blender 3D PBR assets & rendering turntables")
+            art_checks = verify_art_directory(wt_dir, blender_bin=self.cfg.tools.blender, render_previews=True)
+
+            emit("harness", "Step 2/4: Verifying procedural audio assets")
+            audio_checks = verify_audio_directory(wt_dir)
+
+            emit("harness", "Step 3/4: Running Godot 4 headless import, tests & WebGL 3D export")
+            godot_res = verify_godot_project(self.cfg.tools.godot, wt_dir)
+            export_res = export_godot_web(self.cfg.tools.godot, wt_dir, tmp_out)
+
+            web_qa_res = None
+            if export_res.passed:
+                emit("harness", "Step 4/4: Booting exported 3D WebGL build in Chrome & capturing screenshots")
+                web_qa_res = verify_web_build(
+                    Path(export_res.web_dir),
+                    tmp_out / "screenshots",
+                    chrome_bin=self.cfg.tools.chrome,
+                )
+
+            scorecard = compute_scorecard(
+                godot=godot_res,
+                export=export_res,
+                web_qa=web_qa_res,
+                art_checks=art_checks,
+                audio_checks=audio_checks,
+            )
+            emit("harness", f"Build Scorecard: {scorecard.overall_score:.1f}/100 (passed={scorecard.passed})")
+
+            # Upload Web build ZIP and multimodal previews
+            web_artifact_id = ""
+            previews: list[dict[str, Any]] = []
+            if self.client is not None:
+                if export_res.zip_path and Path(export_res.zip_path).exists():
+                    art = self.client.upload_artifact(
+                        run_id, project["id"], "web_build", Path(export_res.zip_path), "application/zip"
+                    )
+                    web_artifact_id = art["id"]
+                if web_qa_res:
+                    for shot in web_qa_res.screenshots:
+                        p = Path(shot)
+                        if p.exists():
+                            a = self.client.upload_artifact(run_id, project["id"], "screenshot", p, "image/png")
+                            previews.append({"artifact_id": a["id"], "kind": "screenshot", "label": p.name})
+                for ac in art_checks:
+                    if ac.preview_png:
+                        p = wt_dir / ac.preview_png
+                        if p.exists():
+                            a = self.client.upload_artifact(run_id, project["id"], "preview_3d", p, "image/png")
+                            previews.append({"artifact_id": a["id"], "kind": "preview_3d", "label": p.name})
+                for auc in audio_checks[:8]:
+                    p = Path(auc.path)
+                    if p.exists():
+                        a = self.client.upload_artifact(run_id, project["id"], "audio", p, "audio/wav")
+                        previews.append({"artifact_id": a["id"], "kind": "audio", "label": p.name})
+
+            # Save scorecard into .smitharness/evals/ and merge so eval history lives in Git
+            evals_dir = wt_dir / ".smitharness" / "evals"
+            evals_dir.mkdir(parents=True, exist_ok=True)
+            (evals_dir / f"{run_id}.json").write_text(
+                json.dumps(scorecard.to_dict(), ensure_ascii=False, indent=2), encoding="utf-8"
+            )
+            merge = self.merge_queue.commit_and_merge(
+                repo_dir, wt_dir, slug, run_id, f"eval: record build scorecard ({scorecard.overall_score:.1f}/100)", default_branch=branch
+            )
+
+            return {
+                "status": "succeeded" if scorecard.passed else "failed",
+                "exit_code": 0 if scorecard.passed else 1,
+                "summary": f"Scorecard {scorecard.overall_score:.1f}/100 | Web bundle {export_res.bundle_mb:.2f} MB",
+                "base_sha": base_sha,
+                "commit_sha": merge.commit_sha,
+                "merged_sha": merge.merged_sha,
+                "build": {
+                    "git_sha": base_sha,
+                    "web_artifact_id": web_artifact_id,
+                    "scorecard": scorecard.to_dict(),
+                    "previews": previews,
+                    "overall_score": scorecard.overall_score,
+                    "passed": scorecard.passed,
+                },
+            }
+        finally:
+            shutil.rmtree(tmp_out, ignore_errors=True)
+            self.merge_queue.cleanup_worktree(repo_dir, wt_dir, slug, run_id)
+
+    def _handle_reflect(
+        self,
+        repo_dir: Path,
+        project: dict[str, Any],
+        task: dict[str, Any],
+        run_id: str,
+        emit: Any,
+    ) -> dict[str, Any]:
+        slug = project["slug"]
+        branch = project.get("default_branch", "main")
+        wt_dir, base_sha = self.merge_queue.create_worktree(repo_dir, slug, run_id, default_branch=branch)
+        try:
+            ctx = read_repo_context(wt_dir)
+            payload = task.get("payload") or {}
+            user_prompt = (
+                f"Game: {project['name']} ({slug})\n"
+                f"Producer Feedback & Context:\n{task['instructions']}\n"
+                f"Payload:\n{json.dumps(payload, ensure_ascii=False)}\n\n"
+                f"Current .smitharness/memory.md:\n{ctx['memory_md'] or '(empty)'}\n\n"
+                f"Recent Lessons:\n{ctx['recent_lessons'] or '(none)'}"
+            )
+            emit("system", "Running reflection pass to update project memory and propose skill improvements")
+            refl = self.brain.complete_json(
+                cwd=wt_dir,
+                system_prompt=REFLECT_SYSTEM_PROMPT,
+                user_prompt=user_prompt,
+                preferred_agent=task.get("agent"),
+                emit=lambda k, m: emit(k, m),
+            )
+            new_mem = str(refl.get("memory_md") or "").strip()
+            if new_mem:
+                new_mem = write_memory(wt_dir, new_mem)
+            lessons = refl.get("lessons") or []
+            added_lessons = append_lessons(wt_dir, lessons)
+
+            proposals_out: list[dict[str, Any]] = []
+            for sp in refl.get("skill_proposals") or []:
+                sname = str(sp.get("skill_name") or "").strip()
+                diff = str(sp.get("diff_patch") or "").strip()
+                rationale = str(sp.get("rationale") or "").strip()
+                if not sname or not diff:
+                    continue
+                cur_ver, _ = self.skills.current_text(sname, wt_dir)
+                eval_res = self.skills.evaluate_proposal_smoke(sname, diff)
+                proposals_out.append(
+                    {
+                        "skill_name": sname,
+                        "from_version": max(cur_ver, 1),
+                        "to_version": max(cur_ver, 1) + 1,
+                        "rationale": rationale,
+                        "diff_patch": diff,
+                        "eval_summary": eval_res,
+                    }
+                )
+
+            # Sync any previously approved skill proposals into this repo's .smitharness/skills/
+            if self.client is not None:
+                for p in self.client.list_proposals(project["id"]):
+                    if p.get("status") == "approved":
+                        self.skills.apply_project_skill_update(
+                            wt_dir, p["skill_name"], int(p["to_version"]), p["diff_patch"], p["id"]
+                        )
+                    elif p.get("status") == "rolled_back":
+                        self.skills.rollback_project_skill(wt_dir, p["skill_name"], int(p["from_version"]))
+
+            merge = self.merge_queue.commit_and_merge(
+                repo_dir,
+                wt_dir,
+                slug,
+                run_id,
+                f"reflect: distill {added_lessons} lessons and update project memory",
+                default_branch=branch,
+            )
+            emit("result", f"Reflection merged ({merge.merged_sha[:8]}): {added_lessons} lessons, {len(proposals_out)} skill proposals")
+            return {
+                "status": "succeeded",
+                "exit_code": 0,
+                "summary": f"Recorded {added_lessons} lessons, updated memory.md, drafted {len(proposals_out)} skill proposals",
+                "base_sha": base_sha,
+                "commit_sha": merge.commit_sha,
+                "merged_sha": merge.merged_sha,
+                "memory_md": new_mem or read_memory(repo_dir),
+                "lessons": lessons,
+                "proposals": proposals_out,
+            }
+        finally:
+            self.merge_queue.cleanup_worktree(repo_dir, wt_dir, slug, run_id)
