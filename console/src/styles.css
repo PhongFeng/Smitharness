@@ -282,6 +282,7 @@ th, td { text-align: left; padding: 11px 12px; border-bottom: 1px solid var(--bo
 th {
   font-family: var(--mono); color: var(--dim); font-weight: 600;
   font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em;
+  white-space: nowrap;
 }
 tbody tr { transition: background .12s; }
 tbody tr:hover { background: rgba(255, 255, 255, 0.025); }

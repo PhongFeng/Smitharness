@@ -216,14 +216,15 @@
 
     /* Sections */
     section.block { padding: 92px 0; border-bottom: 1px solid var(--border); scroll-margin-top: 64px; }
-    .sec-head { max-width: 680px; margin-bottom: 44px; }
+    .sec-head { max-width: 780px; margin-bottom: 44px; }
     .sec-label {
       font-family: var(--mono); font-size: 12px; font-weight: 600;
       color: var(--accent-soft); letter-spacing: 0.1em; text-transform: uppercase;
     }
     .sec-head h2 {
-      font-family: var(--display); font-size: clamp(28px, 3.4vw, 42px);
-      line-height: 1.16; letter-spacing: -0.035em; margin: 12px 0 14px;
+      font-family: var(--display); font-size: clamp(28px, 3.2vw, 40px);
+      line-height: 1.18; letter-spacing: -0.035em; margin: 12px 0 14px;
+      text-wrap: balance;
     }
     .sec-head p { color: var(--muted); font-size: 15.5px; }
 
@@ -265,12 +266,12 @@
       background: #09090b; padding: 14px 16px;
     }
     .node-chain {
-      display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
-      font-family: var(--mono); font-size: 11.5px;
+      display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+      font-family: var(--mono); font-size: 11px;
     }
     .node-pill {
-      padding: 5px 10px; border-radius: 7px; border: 1px solid var(--border-strong);
-      background: #141418; color: var(--ink);
+      padding: 4px 8px; border-radius: 6px; border: 1px solid var(--border-strong);
+      background: #141418; color: var(--ink); white-space: nowrap;
     }
     .node-pill.hi { border-color: rgba(245, 158, 11, 0.45); color: #fde68a; background: rgba(245, 158, 11, 0.08); }
     .node-arrow { color: var(--dim); }
