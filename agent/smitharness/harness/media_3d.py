@@ -288,7 +288,7 @@ def generate_concept_image(
             "height": height,
             "quantize": quantize,
         }
-        env = sanitized_env()
+        env = sanitized_env({"HF_HUB_DISABLE_XET": "1"})
         proc = subprocess.run(
             [str(py), "-c", _MFLUX_WORKER, json.dumps(payload)],
             capture_output=True,
@@ -334,7 +334,7 @@ def generate_mesh_from_image(
             "max_num_view": 6,
             "paint_resolution": 512,
         }
-        env = sanitized_env({"PYTORCH_ENABLE_MPS_FALLBACK": "1"})
+        env = sanitized_env({"PYTORCH_ENABLE_MPS_FALLBACK": "1", "HF_HUB_DISABLE_XET": "1"})
         proc = subprocess.run(
             [str(py), "-c", _HUNYUAN3D_WORKER, json.dumps(payload)],
             cwd=str(vendor_repo),

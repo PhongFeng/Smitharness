@@ -268,7 +268,7 @@ def generate_music(
                 "steps": steps,
                 "tmp_dir": td,
             }
-            env = sanitized_env({"PYTORCH_ENABLE_MPS_FALLBACK": "1"})
+            env = sanitized_env({"PYTORCH_ENABLE_MPS_FALLBACK": "1", "HF_HUB_DISABLE_XET": "1"})
             proc = subprocess.run(
                 [str(py), "-c", _ACE_STEP_WORKER, json.dumps(payload)],
                 capture_output=True,
@@ -328,7 +328,7 @@ def generate_sfx(
                 "guidance": guidance,
                 "raw_out": str(raw_wav),
             }
-            env = sanitized_env({"PYTORCH_ENABLE_MPS_FALLBACK": "1"})
+            env = sanitized_env({"PYTORCH_ENABLE_MPS_FALLBACK": "1", "HF_HUB_DISABLE_XET": "1"})
             proc = subprocess.run(
                 [str(py), "-c", _TANGOFLUX_WORKER, json.dumps(payload)],
                 capture_output=True,
