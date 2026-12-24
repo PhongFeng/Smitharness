@@ -97,9 +97,11 @@ Work ONLY inside the current working directory. Do NOT push to git remote or swi
 ## Acceptance Criteria
 {criteria_md}
 
-## Local 3D Toolchain Paths (Available on this Mac compute node)
+## Local 3D Toolchain, MCP & Specialist Skills (Available on this compute node)
 - Godot 4 binary: `{tools_hint.get('godot', '')}`
 - Blender 5.3 binary: `{tools_hint.get('blender', '')}`
+- **Blender MCP Server (`blender`)**: Live `ahujasid/mcp-for-blender` connected to Blender 5.3 on `localhost:9876` (`get_scene_info`, `execute_blender_code`, `get_viewport_screenshot`, etc.) — use for interactive 3D modeling, UV, PBR shaders, Armature rigging, animation, and viewport screenshot inspection.
+- **Blender Specialist Skills (`arjun988/blender-skills`)**: 96 specialist skills installed (`blender-director`, `hard-surface`, `uv-workflow`, `materials`, `rigging`, `animation`, `export-pipeline`, `reference-image-match`, etc.; catalog at `~/.smitharness/vendor/blender-skills/SKILLS_GUIDE.md`).
 - Smitharness verification CLI: `{tools_hint.get('harness_cli', 'smitharness-tool')}`
   - Validate 3D GLB & render 4-angle preview: `smitharness-tool blender-verify --repo . --glb art/exports/<name>.glb`
   - Validate audio LUFS/clipping: `smitharness-tool audio-verify --repo .`

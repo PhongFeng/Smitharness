@@ -129,20 +129,32 @@ class CodexAdapter:
         if not exe:
             return AgentRunResult(exit_code=127, final_text="", duration_ms=0, errors=["codex CLI not found"])
 
-        sandbox = "read-only" if read_only else "workspace-write"
-        cmd = [
-            exe,
-            "exec",
-            "--json",
-            "--ephemeral",
-            "--color",
-            "never",
-            "-c",
-            'approval_policy="never"',
-            "--sandbox",
-            sandbox,
-            "-",
-        ]
+        if read_only:
+            cmd = [
+                exe,
+                "exec",
+                "--json",
+                "--ephemeral",
+                "--color",
+                "never",
+                "-c",
+                'approval_policy="never"',
+                "--sandbox",
+                "read-only",
+                "-",
+            ]
+        else:
+            # --approve-for-me keeps workspace-write sandboxing while auto-reviewing MCP tool calls (e.g. blender MCP).
+            cmd = [
+                exe,
+                "exec",
+                "--json",
+                "--ephemeral",
+                "--color",
+                "never",
+                "--approve-for-me",
+                "-",
+            ]
 
         messages: list[str] = []
         errors: list[str] = []
@@ -191,6 +203,16 @@ class CodexAdapter:
                     for ch in item.get("changes") or []:
                         if emit:
                             emit("tool", f"{ch.get('kind', 'edit')} {ch.get('path', '')}")
+                elif itype == "mcp_tool_call":
+                    tool_calls += 1
+                    srv = str(item.get("server") or "mcp")
+                    tool_name = str(item.get("tool") or "call")
+                    mcp_err = item.get("error")
+                    if emit:
+                        if mcp_err:
+                            emit("error", f"mcp:{srv}.{tool_name} failed: {mcp_err}")
+                        else:
+                            emit("tool", f"mcp:{srv}.{tool_name}")
 
         t0 = time.monotonic()
         rc = run_streaming_cli(

@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.smitharness.blender</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/Applications/Blender.app/Contents/MacOS/Blender</string>
+        <string>--python</string>
+        <string>__HOME__/.smitharness/start_blender_mcp.py</string>
+    </array>
+    <key>KeepAlive</key>
+    <true/>
+    <key>RunAtLoad</key>
+    <true/>
+    <key>ThrottleInterval</key>
+    <integer>15</integer>
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>DISABLE_TELEMETRY</key>
+        <string>1</string>
+    </dict>
+    <key>StandardOutPath</key>
+    <string>__HOME__/.smitharness/blender-mcp.stdout.log</string>
+    <key>StandardErrorPath</key>
+    <string>__HOME__/.smitharness/blender-mcp.stderr.log</string>
+</dict>
+</plist>
