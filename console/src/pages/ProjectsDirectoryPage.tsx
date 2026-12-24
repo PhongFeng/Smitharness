@@ -11,6 +11,7 @@ export function ProjectsDirectoryPage({ onOpenProject }: { onOpenProject: (p: Pr
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [repoUrl, setRepoUrl] = useState('');
+  const [repoVisibility, setRepoVisibility] = useState<'public' | 'private'>('private');
   const [autoCreate, setAutoCreate] = useState(true);
 
   const projects = useQuery({
@@ -28,6 +29,7 @@ export function ProjectsDirectoryPage({ onOpenProject }: { onOpenProject: (p: Pr
       setName('');
       setDescription('');
       setRepoUrl('');
+      setRepoVisibility('private');
       onOpenProject(res.project);
     },
   });
@@ -117,6 +119,7 @@ export function ProjectsDirectoryPage({ onOpenProject }: { onOpenProject: (p: Pr
                   name,
                   description,
                   repo_url: repoUrl,
+                  repo_visibility: repoVisibility,
                   auto_create_repo: autoCreate,
                 });
               }}
@@ -146,14 +149,27 @@ export function ProjectsDirectoryPage({ onOpenProject }: { onOpenProject: (p: Pr
                   placeholder="简述核心玩法、视觉风格与目标平台..."
                 />
               </label>
-              <label>
-                Git 远程仓库 URL（可选）
-                <input
-                  value={repoUrl}
-                  onChange={(e) => setRepoUrl(e.target.value)}
-                  placeholder="git@github.com:<owner>/<repo>.git"
-                />
-              </label>
+              <div className="grid-2">
+                <label>
+                  Git 远程仓库 URL（可选）
+                  <input
+                    value={repoUrl}
+                    onChange={(e) => setRepoUrl(e.target.value)}
+                    placeholder="git@github.com:<owner>/<repo>.git"
+                  />
+                </label>
+                <label>
+                  自动建仓可见性
+                  <select
+                    value={repoVisibility}
+                    onChange={(e) => setRepoVisibility(e.target.value as 'public' | 'private')}
+                    disabled={!autoCreate || !!repoUrl.trim()}
+                  >
+                    <option value="private">Private（私有仓库）</option>
+                    <option value="public">Public（公开仓库）</option>
+                  </select>
+                </label>
+              </div>
               <label className="row" style={{ gridAutoFlow: 'column', justifyContent: 'start' }}>
                 <input
                   type="checkbox"

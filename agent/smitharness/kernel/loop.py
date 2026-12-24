@@ -214,6 +214,7 @@ class SmitharnessAgent:
                 name=project["name"],
                 description=project.get("description", ""),
                 repo_url=project.get("repo_url", ""),
+                repo_visibility=project.get("repo_visibility", ""),
                 default_branch=project.get("default_branch", "main"),
                 auto_create_repo=bool(project.get("auto_create_repo")),
             )
@@ -236,6 +237,7 @@ class SmitharnessAgent:
             name=project["name"],
             description=project.get("description", ""),
             repo_url=project.get("repo_url", ""),
+            repo_visibility=project.get("repo_visibility", ""),
             default_branch=project.get("default_branch", "main"),
             auto_create_repo=bool(project.get("auto_create_repo")),
         )
@@ -262,15 +264,17 @@ class SmitharnessAgent:
         emit: Any,
     ) -> dict[str, Any]:
         ctx = read_repo_context(repo_dir)
+        preferred_agent = task.get("agent") or "codex"
         user_prompt = (
             f"Game: {project['name']} (slug={project['slug']}, phase={milestone.get('phase', project.get('phase'))})\n"
             f"Milestone Title: {milestone.get('title', task['title'])}\n"
+            f"Preferred Default Execution Agent: {preferred_agent} (default tasks to '{preferred_agent}' unless the producer goal explicitly requests another agent)\n"
             f"Producer Goal:\n{milestone.get('goal', task['instructions'])}\n\n"
             f"Project Memory:\n{ctx['memory_md'] or '(none)'}\n\n"
             f"Recent Lessons:\n{ctx['recent_lessons'] or '(none)'}\n\n"
             f"Repository Docs:\n{json.dumps(ctx['docs'], ensure_ascii=False)[:6000]}"
         )
-        emit("system", f"Observing repository and drafting milestone plan via {task.get('agent', 'codex')}")
+        emit("system", f"Observing repository and drafting milestone plan via {preferred_agent}")
         plan_obj = self.brain.complete_json(
             cwd=repo_dir,
             system_prompt=PLAN_SYSTEM_PROMPT,
@@ -447,11 +451,13 @@ class SmitharnessAgent:
 
             web_qa_res = None
             if export_res.passed:
-                emit("harness", "Step 4/4: Booting exported 3D WebGL build in Chrome & capturing screenshots")
+                qa_script = wt_dir / ".smitharness" / "qa_script.json"
+                emit("harness", f"Step 4/4: Booting exported 3D WebGL build in Chrome ({qa_script.name if qa_script.exists() else 'default smoke'})")
                 web_qa_res = verify_web_build(
                     Path(export_res.web_dir),
                     tmp_out / "screenshots",
                     chrome_bin=self.cfg.tools.chrome,
+                    qa_script_path=qa_script if qa_script.exists() else None,
                 )
 
             scorecard = compute_scorecard(

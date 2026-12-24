@@ -63,7 +63,17 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "web-qa":
         out = (repo / args.out).resolve()
         exp = export_godot_web(args.godot, repo, out)
-        qa = verify_web_build(Path(exp.web_dir), out / "screenshots", chrome_bin=args.chrome) if exp.passed else None
+        qa_script = repo / ".smitharness" / "qa_script.json"
+        qa = (
+            verify_web_build(
+                Path(exp.web_dir),
+                out / "screenshots",
+                chrome_bin=args.chrome,
+                qa_script_path=qa_script if qa_script.exists() else None,
+            )
+            if exp.passed
+            else None
+        )
         payload = {"export": exp.to_dict(), "web_qa": qa.to_dict() if qa else None}
         print(json.dumps(payload, ensure_ascii=False, indent=2))
         return 0 if (exp.passed and qa is not None and qa.passed) else 1

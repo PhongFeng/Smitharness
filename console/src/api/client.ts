@@ -76,6 +76,7 @@ export const api = {
     name: string;
     description: string;
     repo_url: string;
+    repo_visibility?: 'public' | 'private';
     auto_create_repo: boolean;
   }) =>
     req<{ project: Project; bootstrap_task: Task }>('/api/v1/projects', {

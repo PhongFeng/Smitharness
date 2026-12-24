@@ -19,7 +19,7 @@ def _run_git(cwd: Path, *args: str, check: bool = True) -> subprocess.CompletedP
     )
 
 
-def ensure_github_repo(cfg: AgentConfig, slug: str, description: str) -> str:
+def ensure_github_repo(cfg: AgentConfig, slug: str, description: str, visibility: str | None = None) -> str:
     """Create a GitHub repository via Fine-grained PAT when auto_create_repo is enabled."""
     token = cfg.read_github_token()
     if not token:
@@ -27,6 +27,7 @@ def ensure_github_repo(cfg: AgentConfig, slug: str, description: str) -> str:
             f"auto_create_repo requested for '{slug}', but no GitHub token found at {cfg.github.token_file} or SMITHARNESS_GITHUB_TOKEN"
         )
     owner = cfg.github.owner
+    effective_visibility = (visibility or cfg.github.visibility or "private").strip().lower()
     headers = {
         "Authorization": f"Bearer {token}",
         "Accept": "application/vnd.github+json",
@@ -43,7 +44,7 @@ def ensure_github_repo(cfg: AgentConfig, slug: str, description: str) -> str:
         json={
             "name": slug,
             "description": description or f"Godot 3D game developed with Smitharness ({slug})",
-            "private": cfg.github.visibility == "private",
+            "private": effective_visibility != "public",
             "auto_init": False,
         },
         timeout=30.0,
@@ -60,6 +61,7 @@ def bootstrap_game_repo(
     name: str,
     description: str,
     repo_url: str,
+    repo_visibility: str = "",
     default_branch: str = "main",
     auto_create_repo: bool = False,
 ) -> tuple[Path, str, str]:
@@ -69,7 +71,7 @@ def bootstrap_game_repo(
 
     resolved_url = repo_url.strip()
     if not resolved_url and auto_create_repo:
-        resolved_url = ensure_github_repo(cfg, slug, description)
+        resolved_url = ensure_github_repo(cfg, slug, description, visibility=repo_visibility or None)
 
     if not repo_dir.exists():
         # Try cloning existing remote first if supplied

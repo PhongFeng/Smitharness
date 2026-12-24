@@ -13,30 +13,44 @@ import numpy as np
 from smitharness.config import AgentConfig, BrainConfig, GitHubConfig, ToolsConfig
 from smitharness.evolution.scorecard import compute_scorecard
 from smitharness.evolution.skills import SkillManager
-from smitharness.harness.audio_dsp import verify_wav_file
-from smitharness.harness.blender_pbr import verify_glb_file
+from smitharness.harness.audio_dsp import verify_audio_directory, verify_wav_file
+from smitharness.harness.blender_pbr import verify_art_directory, verify_glb_file
 from smitharness.harness.godot_3d import GodotExportResult, GodotVerifyResult
-from smitharness.harness.web_qa import WebQAResult
+from smitharness.harness.web_qa import WebQAResult, image_mean_abs_diff
 from smitharness.kernel.brain import extract_json_object
 from smitharness.kernel.loop import SmitharnessAgent
 from smitharness.subagents.base import AgentRunResult, AgentStatus, EventCallback
 
 
-def _write_synthetic_glb(path: Path, *, include_uv: bool = True, include_pbr: bool = True) -> None:
+def _write_synthetic_glb(
+    path: Path,
+    *,
+    include_uv: bool = True,
+    include_pbr: bool = True,
+    include_skin: bool = False,
+    include_skin_attrs: bool = True,
+) -> None:
     attrs: dict[str, int] = {"POSITION": 0}
     if include_uv:
         attrs["TEXCOORD_0"] = 1
+    if include_skin and include_skin_attrs:
+        attrs["JOINTS_0"] = 3
+        attrs["WEIGHTS_0"] = 4
     gltf: dict[str, Any] = {
         "asset": {"version": "2.0"},
         "accessors": [
             {"componentType": 5126, "count": 3, "type": "VEC3", "min": [0.0, 0.0, 0.0], "max": [1.0, 2.0, 1.0]},
             {"componentType": 5126, "count": 3, "type": "VEC2"},
             {"componentType": 5123, "count": 3, "type": "SCALAR"},
+            {"componentType": 5121, "count": 3, "type": "VEC4"},
+            {"componentType": 5126, "count": 3, "type": "VEC4"},
         ],
         "meshes": [{"name": "Cube", "primitives": [{"attributes": attrs, "indices": 2, "mode": 4}]}],
         "materials": [{"name": "Mat", "pbrMetallicRoughness": {"baseColorFactor": [0.5, 0.8, 0.7, 1.0]}}] if include_pbr else [{"name": "NoPBR"}],
         "animations": [{"name": "Spin"}],
     }
+    if include_skin:
+        gltf["skins"] = [{"joints": [0]}]
     jbytes = json.dumps(gltf).encode("utf-8")
     pad = (4 - (len(jbytes) % 4)) % 4
     jbytes += b" " * pad
@@ -128,13 +142,15 @@ class FakeAdapter:
             }
             return AgentRunResult(exit_code=0, final_text=f"```json\n{json.dumps(refl)}\n```", duration_ms=12, tool_calls=1)
 
-        # Write real valid artifacts in worktree for execute tasks
+        # Write real valid artifacts in worktree for execute tasks (synced to game/assets/)
         if "Discipline: blender_3d" in prompt:
             _write_synthetic_glb(cwd / "art/exports/crystal.glb", include_uv=True, include_pbr=True)
+            _write_synthetic_glb(cwd / "game/assets/models/crystal.glb", include_uv=True, include_pbr=True)
             return AgentRunResult(exit_code=0, final_text="Exported crystal.glb", duration_ms=20, tool_calls=2)
 
         if "Discipline: audio" in prompt:
             _write_wav(cwd / "audio/exports/pickup.wav", amplitude=0.6)
+            _write_wav(cwd / "game/assets/audio/pickup.wav", amplitude=0.6)
             return AgentRunResult(exit_code=0, final_text="Exported pickup.wav", duration_ms=15, tool_calls=2)
 
         return AgentRunResult(exit_code=0, final_text="ok", duration_ms=5)
@@ -154,6 +170,51 @@ def test_glb_pbr_validator(tmp_path: Path) -> None:
     assert not res_bad.passed
     assert any("UV" in i for i in res_bad.issues)
     assert any("PBR" in i for i in res_bad.issues)
+
+    rig_ok = tmp_path / "rig_ok.glb"
+    _write_synthetic_glb(rig_ok, include_skin=True, include_skin_attrs=True)
+    res_rig_ok = verify_glb_file(rig_ok)
+    assert res_rig_ok.passed and res_rig_ok.has_skinning
+
+    rig_broken = tmp_path / "rig_broken.glb"
+    _write_synthetic_glb(rig_broken, include_skin=True, include_skin_attrs=False)
+    res_rig_broken = verify_glb_file(rig_broken)
+    assert not res_rig_broken.passed
+    assert any("JOINTS_0" in i for i in res_rig_broken.issues)
+
+
+def test_asset_and_audio_game_sync_gate(tmp_path: Path) -> None:
+    (tmp_path / "game").mkdir(parents=True)
+    (tmp_path / "game" / "project.godot").write_text("config_version=5\n", encoding="utf-8")
+
+    _write_synthetic_glb(tmp_path / "art/exports/hero.glb")
+    art_unsynced = verify_art_directory(tmp_path, render_previews=False)
+    assert len(art_unsynced) == 1 and not art_unsynced[0].passed
+    assert art_unsynced[0].game_synced is False
+
+    _write_synthetic_glb(tmp_path / "game/assets/models/hero.glb")
+    art_synced = verify_art_directory(tmp_path, render_previews=False)
+    assert len(art_synced) == 1 and art_synced[0].passed and art_synced[0].game_synced is True
+
+    _write_wav(tmp_path / "audio/exports/horn.wav", amplitude=0.5)
+    aud_unsynced = verify_audio_directory(tmp_path)
+    assert len(aud_unsynced) == 1 and not aud_unsynced[0].passed and aud_unsynced[0].game_synced is False
+
+    _write_wav(tmp_path / "game/assets/audio/horn.wav", amplitude=0.5)
+    aud_synced = verify_audio_directory(tmp_path)
+    assert len(aud_synced) == 1 and aud_synced[0].passed and aud_synced[0].game_synced is True
+
+
+def test_image_frame_diff_helper(tmp_path: Path) -> None:
+    from PIL import Image
+
+    img1 = tmp_path / "a.png"
+    img2 = tmp_path / "b.png"
+    Image.new("RGB", (64, 64), (10, 20, 30)).save(img1)
+    Image.new("RGB", (64, 64), (10, 20, 30)).save(img2)
+    assert image_mean_abs_diff(img1, img2) == 0.0
+    Image.new("RGB", (64, 64), (110, 120, 130)).save(img2)
+    assert image_mean_abs_diff(img1, img2) == 100.0
 
 
 def test_wav_dsp_validator(tmp_path: Path) -> None:

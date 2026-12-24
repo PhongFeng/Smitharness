@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import math
 import wave
 from dataclasses import dataclass, field
@@ -18,6 +19,7 @@ class AudioCheckResult:
     channels: int = 0
     rms_dbfs: float = -120.0
     peak_dbfs: float = -120.0
+    game_synced: bool | None = None
     issues: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
@@ -29,6 +31,7 @@ class AudioCheckResult:
             "channels": self.channels,
             "rms_dbfs": round(self.rms_dbfs, 2),
             "peak_dbfs": round(self.peak_dbfs, 2),
+            "game_synced": self.game_synced,
             "issues": self.issues,
         }
 
@@ -91,11 +94,35 @@ def verify_wav_file(
     )
 
 
-def verify_audio_directory(repo_dir: Path) -> list[AudioCheckResult]:
+def _sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def verify_audio_directory(repo_dir: Path, *, require_game_sync: bool = True) -> list[AudioCheckResult]:
     results: list[AudioCheckResult] = []
     exports_dir = repo_dir / "audio" / "exports"
+    game_audio_dir = repo_dir / "game" / "assets" / "audio"
+    check_sync = require_game_sync and (repo_dir / "game" / "project.godot").exists()
     if not exports_dir.exists():
         return results
     for wav in sorted(exports_dir.rglob("*.wav")):
-        results.append(verify_wav_file(wav))
+        res = verify_wav_file(wav)
+        if check_sync:
+            rel = wav.relative_to(exports_dir)
+            mirrored = game_audio_dir / rel
+            if not mirrored.exists():
+                res.game_synced = False
+                res.issues.append(f"Exported WAV not synced to game/assets/audio/{rel.as_posix()}")
+                res.passed = False
+            elif _sha256_file(wav) != _sha256_file(mirrored):
+                res.game_synced = False
+                res.issues.append(f"Stale copy at game/assets/audio/{rel.as_posix()} (SHA-256 differs from audio/exports)")
+                res.passed = False
+            else:
+                res.game_synced = True
+        results.append(res)
     return results

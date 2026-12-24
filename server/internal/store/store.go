@@ -321,8 +321,16 @@ type CreateProjectInput struct {
 	Name           string
 	Description    string
 	RepoURL        string
+	RepoVisibility string
 	DefaultBranch  string
 	AutoCreateRepo bool
+}
+
+func normalizeRepoVisibility(v string) string {
+	if strings.EqualFold(strings.TrimSpace(v), "public") {
+		return "public"
+	}
+	return "private"
 }
 
 func (s *Store) CreateProject(ctx context.Context, in CreateProjectInput) (domain.Project, *domain.Task, error) {
@@ -335,6 +343,7 @@ func (s *Store) CreateProject(ctx context.Context, in CreateProjectInput) (domai
 	if branch == "" {
 		branch = "main"
 	}
+	visibility := normalizeRepoVisibility(in.RepoVisibility)
 	id := newID("proj")
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -345,11 +354,11 @@ func (s *Store) CreateProject(ctx context.Context, in CreateProjectInput) (domai
 	var p domain.Project
 	var docsRaw []byte
 	err = tx.QueryRow(ctx, `
-		INSERT INTO projects(id, slug, name, description, repo_url, default_branch, phase, auto_create_repo)
-		VALUES($1,$2,$3,$4,$5,$6,'concept',$7)
-		RETURNING id, slug, name, description, repo_url, default_branch, phase, main_sha, auto_create_repo, bootstrapped, memory_md, docs_snapshot, created_at, updated_at
-	`, id, slug, name, strings.TrimSpace(in.Description), strings.TrimSpace(in.RepoURL), branch, in.AutoCreateRepo).Scan(
-		&p.ID, &p.Slug, &p.Name, &p.Description, &p.RepoURL, &p.DefaultBranch,
+		INSERT INTO projects(id, slug, name, description, repo_url, repo_visibility, default_branch, phase, auto_create_repo)
+		VALUES($1,$2,$3,$4,$5,$6,$7,'concept',$8)
+		RETURNING id, slug, name, description, repo_url, repo_visibility, default_branch, phase, main_sha, auto_create_repo, bootstrapped, memory_md, docs_snapshot, created_at, updated_at
+	`, id, slug, name, strings.TrimSpace(in.Description), strings.TrimSpace(in.RepoURL), visibility, branch, in.AutoCreateRepo).Scan(
+		&p.ID, &p.Slug, &p.Name, &p.Description, &p.RepoURL, &p.RepoVisibility, &p.DefaultBranch,
 		&p.Phase, &p.MainSHA, &p.AutoCreateRepo, &p.Bootstrapped, &p.MemoryMD, &docsRaw, &p.CreatedAt, &p.UpdatedAt,
 	)
 	if err != nil {
@@ -363,6 +372,7 @@ func (s *Store) CreateProject(ctx context.Context, in CreateProjectInput) (domai
 		"name":             p.Name,
 		"description":      p.Description,
 		"repo_url":         p.RepoURL,
+		"repo_visibility":  p.RepoVisibility,
 		"default_branch":   p.DefaultBranch,
 		"auto_create_repo": p.AutoCreateRepo,
 	})
@@ -393,7 +403,7 @@ func (s *Store) CreateProject(ctx context.Context, in CreateProjectInput) (domai
 
 func (s *Store) ListProjects(ctx context.Context) ([]domain.Project, error) {
 	rows, err := s.pool.Query(ctx, `
-		SELECT id, slug, name, description, repo_url, default_branch, phase, main_sha, auto_create_repo, bootstrapped, memory_md, docs_snapshot, created_at, updated_at
+		SELECT id, slug, name, description, repo_url, repo_visibility, default_branch, phase, main_sha, auto_create_repo, bootstrapped, memory_md, docs_snapshot, created_at, updated_at
 		FROM projects ORDER BY updated_at DESC
 	`)
 	if err != nil {
@@ -404,7 +414,7 @@ func (s *Store) ListProjects(ctx context.Context) ([]domain.Project, error) {
 	for rows.Next() {
 		var p domain.Project
 		var docsRaw []byte
-		if err := rows.Scan(&p.ID, &p.Slug, &p.Name, &p.Description, &p.RepoURL, &p.DefaultBranch,
+		if err := rows.Scan(&p.ID, &p.Slug, &p.Name, &p.Description, &p.RepoURL, &p.RepoVisibility, &p.DefaultBranch,
 			&p.Phase, &p.MainSHA, &p.AutoCreateRepo, &p.Bootstrapped, &p.MemoryMD, &docsRaw, &p.CreatedAt, &p.UpdatedAt); err != nil {
 			return nil, err
 		}
@@ -418,9 +428,9 @@ func (s *Store) GetProject(ctx context.Context, idOrSlug string) (domain.Project
 	var p domain.Project
 	var docsRaw []byte
 	err := s.pool.QueryRow(ctx, `
-		SELECT id, slug, name, description, repo_url, default_branch, phase, main_sha, auto_create_repo, bootstrapped, memory_md, docs_snapshot, created_at, updated_at
+		SELECT id, slug, name, description, repo_url, repo_visibility, default_branch, phase, main_sha, auto_create_repo, bootstrapped, memory_md, docs_snapshot, created_at, updated_at
 		FROM projects WHERE id=$1 OR slug=$1
-	`, idOrSlug).Scan(&p.ID, &p.Slug, &p.Name, &p.Description, &p.RepoURL, &p.DefaultBranch,
+	`, idOrSlug).Scan(&p.ID, &p.Slug, &p.Name, &p.Description, &p.RepoURL, &p.RepoVisibility, &p.DefaultBranch,
 		&p.Phase, &p.MainSHA, &p.AutoCreateRepo, &p.Bootstrapped, &p.MemoryMD, &docsRaw, &p.CreatedAt, &p.UpdatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.Project{}, ErrNotFound
@@ -579,8 +589,9 @@ func (s *Store) ApproveMilestone(ctx context.Context, milestoneID string, specs 
 	defer func() { _ = tx.Rollback(ctx) }()
 
 	var projectID string
+	var msPhase domain.LifecyclePhase
 	var currentStatus domain.MilestoneStatus
-	if err := tx.QueryRow(ctx, `SELECT project_id, status FROM milestones WHERE id=$1 FOR UPDATE`, milestoneID).Scan(&projectID, &currentStatus); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT project_id, phase, status FROM milestones WHERE id=$1 FOR UPDATE`, milestoneID).Scan(&projectID, &msPhase, &currentStatus); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, ErrNotFound
 		}
@@ -684,6 +695,9 @@ func (s *Store) ApproveMilestone(ctx context.Context, milestoneID string, specs 
 	draftJSON, _ := json.Marshal(map[string]any{"tasks": specs})
 	if _, err := tx.Exec(ctx, `UPDATE milestones SET status='active', plan_draft=$2, updated_at=NOW() WHERE id=$1`, milestoneID, draftJSON); err != nil {
 		return nil, err
+	}
+	if domain.ValidLifecyclePhase(msPhase) {
+		_, _ = tx.Exec(ctx, `UPDATE projects SET phase=$2, updated_at=NOW() WHERE id=$1`, projectID, msPhase)
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, err
@@ -874,9 +888,9 @@ func (s *Store) ClaimNextTask(ctx context.Context, nodeID string) (*ClaimedJob, 
 	var p domain.Project
 	var docsRaw []byte
 	err = tx.QueryRow(ctx, `
-		SELECT id, slug, name, description, repo_url, default_branch, phase, main_sha, auto_create_repo, bootstrapped, memory_md, docs_snapshot, created_at, updated_at
+		SELECT id, slug, name, description, repo_url, repo_visibility, default_branch, phase, main_sha, auto_create_repo, bootstrapped, memory_md, docs_snapshot, created_at, updated_at
 		FROM projects WHERE id=$1
-	`, t.ProjectID).Scan(&p.ID, &p.Slug, &p.Name, &p.Description, &p.RepoURL, &p.DefaultBranch,
+	`, t.ProjectID).Scan(&p.ID, &p.Slug, &p.Name, &p.Description, &p.RepoURL, &p.RepoVisibility, &p.DefaultBranch,
 		&p.Phase, &p.MainSHA, &p.AutoCreateRepo, &p.Bootstrapped, &p.MemoryMD, &docsRaw, &p.CreatedAt, &p.UpdatedAt)
 	if err != nil {
 		return nil, err

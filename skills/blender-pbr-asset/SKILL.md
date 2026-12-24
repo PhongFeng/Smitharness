@@ -34,4 +34,4 @@ The `blender` MCP server (`ahujasid/mcp-for-blender`, connected to live Blender 
 ```bash
 smitharness-tool blender-verify --repo . --glb art/exports/<asset_name>.glb
 ```
-Confirm `passed: true`, triangles within budget (<= 12,000 hero / <= 5,000 prop; hard gate 25,000), UV + PBR present, expected `animations` listed, and 4-angle preview rendered in `art/previews/<asset_name>.png`.
+Confirm `passed: true`, triangles within budget (<= 12,000 hero / <= 5,000 prop; hard gate 25,000 unless overridden in `.smitharness/asset_budgets.json`), UV + PBR present, `has_skinning: true` on all rigged assets (`JOINTS_0` + `WEIGHTS_0` verified), expected `animations` listed, byte-identical mirror at `game/assets/models/<asset_name>.glb`, and 4-angle preview rendered in `art/previews/<asset_name>.png`.

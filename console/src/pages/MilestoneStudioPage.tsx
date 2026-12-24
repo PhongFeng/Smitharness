@@ -163,18 +163,56 @@ export function MilestoneStudioPage({ project }: { project: Project }) {
                 {activeMs.plan_draft?.summary || '可修改任务说明、学科或切换执行 Agent 后批准执行（系统会自动追加末尾构建导出与 Scorecard 校验任务）。'}
               </p>
             </div>
-            <button
-              className="btn primary"
-              onClick={() => approveMs.mutate()}
-              disabled={approveMs.isPending || editablePlan.length === 0}
-            >
-              {approveMs.isPending ? '派发中...' : `批准并启动执行 (${editablePlan.length} 任务)`}
-            </button>
+            <div className="row" style={{ gap: 8 }}>
+              <button
+                type="button"
+                className="btn"
+                onClick={() =>
+                  setEditablePlan((prev) => [
+                    ...prev,
+                    {
+                      key: `task-${prev.length + 1}`,
+                      title: '新增任务',
+                      kind: 'execute',
+                      discipline: 'godot_dev',
+                      agent: activeMs.planner_agent || 'codex',
+                      instructions: '',
+                      acceptance_criteria: [],
+                      depends_on: [],
+                    },
+                  ])
+                }
+              >
+                <IconPlus />
+                <span>添加任务</span>
+              </button>
+              <button
+                className="btn primary"
+                onClick={() => approveMs.mutate()}
+                disabled={approveMs.isPending || editablePlan.length === 0}
+              >
+                {approveMs.isPending ? '派发中...' : `批准并启动执行 (${editablePlan.length} 任务)`}
+              </button>
+            </div>
           </div>
           {approveMs.error && <div className="error-banner">{(approveMs.error as Error).message}</div>}
           <div className="stack">
             {editablePlan.map((sp, idx) => (
               <div key={sp.key || idx} className="sub-card">
+                <div className="row" style={{ justifyContent: 'space-between', marginBottom: 8 }}>
+                  <span className="mono dim">
+                    #{idx + 1} · {sp.key || `step-${idx + 1}`}
+                  </span>
+                  <button
+                    type="button"
+                    className="btn ghost"
+                    style={{ height: 26, padding: '0 8px', fontSize: 12, color: 'var(--rose)' }}
+                    onClick={() => setEditablePlan((prev) => prev.filter((_, i) => i !== idx))}
+                    disabled={editablePlan.length <= 1}
+                  >
+                    移除
+                  </button>
+                </div>
                 <div className="grid-3">
                   <label>
                     任务标题

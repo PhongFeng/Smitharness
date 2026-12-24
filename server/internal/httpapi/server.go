@@ -215,6 +215,7 @@ func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request) {
 		Name           string `json:"name"`
 		Description    string `json:"description"`
 		RepoURL        string `json:"repo_url"`
+		RepoVisibility string `json:"repo_visibility"`
 		DefaultBranch  string `json:"default_branch"`
 		AutoCreateRepo bool   `json:"auto_create_repo"`
 	}
@@ -227,6 +228,7 @@ func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request) {
 		Name:           body.Name,
 		Description:    body.Description,
 		RepoURL:        body.RepoURL,
+		RepoVisibility: body.RepoVisibility,
 		DefaultBranch:  body.DefaultBranch,
 		AutoCreateRepo: body.AutoCreateRepo,
 	})

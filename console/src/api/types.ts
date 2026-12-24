@@ -61,6 +61,7 @@ export interface Project {
   name: string;
   description: string;
   repo_url: string;
+  repo_visibility?: 'public' | 'private';
   default_branch: string;
   phase: LifecyclePhase;
   main_sha?: string;

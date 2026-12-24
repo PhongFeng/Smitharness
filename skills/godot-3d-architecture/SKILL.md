@@ -10,10 +10,10 @@ description: Godot 4 3D WebGL-first game architecture, scene organization, Compa
 Use whenever designing or implementing 3D gameplay scenes, GDScript controllers, lighting, camera rigs, save/load, or test cases in `game/`.
 
 ## Non-Negotiable Rules
-1. **WebGL 2.0 Compatibility Renderer**: Always keep `rendering/renderer/rendering_method="gl_compatibility"`. Never use Forward+-only features (SDFGI, VoxelGI, volumetric fog, compute shaders). Use `DirectionalLight3D`, `OmniLight3D`, `WorldEnvironment` with `ProceduralSkyMaterial` and `StandardMaterial3D` PBR.
+1. **WebGL 2.0 Compatibility Renderer**: Always keep `rendering/renderer/rendering_method="gl_compatibility"`. Never use Forward+-only features (SDFGI, VoxelGI, volumetric fog, compute shaders). Use `DirectionalLight3D`, `OmniLight3D`, `WorldEnvironment` with `ProceduralSkyMaterial`, `StandardMaterial3D` PBR, and simple WebGL 2.0 compatible `ShaderMaterial` (e.g., vertex waves + fresnel water).
 2. **Single-Threaded Web Export**: Keep `variant/thread_support=false` in `game/export_presets.cfg` so exported builds run immediately in any browser without COOP/COEP failures.
-3. **Importing Blender `.glb` Models**: Place exported `.glb` files in both `art/exports/` and `game/assets/models/`. Instantiate them cleanly inside Godot 3D scenes (`load("res://assets/models/<name>.glb").instantiate()` or scene ext_resource) and verify scale/orientation (`Y-up`, `-Z forward`).
-4. **Automated Tests**: Every gameplay feature added must extend `game/tests/run_tests.gd` with at least one deterministic assertion (e.g., scene instantiation, score/win logic, collision/collectible behavior).
+3. **Importing Blender `.glb` Models**: Place exported `.glb` files in both `art/exports/` and `game/assets/models/` (byte-identical — enforced by Harness gate). Instantiate them cleanly inside Godot 3D scenes (`load("res://assets/models/<name>.glb").instantiate()` or scene ext_resource) and verify scale/orientation (`Y-up`, `-Z forward`).
+4. **Automated Tests & Multi-Stage Web QA**: Every gameplay feature added must extend `game/tests/run_tests.gd` with deterministic assertions. For multi-stage games, maintain `.smitharness/qa_script.json` so Chrome WebGL QA exercises real user inputs, captures per-stage screenshots, and verifies frame pixel delta (`diff_from`).
 5. **Verification Gate**: Before finishing, run:
    ```bash
    smitharness-tool godot-verify --repo .

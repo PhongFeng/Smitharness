@@ -166,20 +166,21 @@ type AgentQuota struct {
 
 // Project represents an individual 3D game with its own Git repository.
 type Project struct {
-	ID            string         `json:"id"`
-	Slug          string         `json:"slug"`
-	Name          string         `json:"name"`
-	Description   string         `json:"description"`
-	RepoURL       string         `json:"repo_url"`
-	DefaultBranch string         `json:"default_branch"`
-	Phase         LifecyclePhase `json:"phase"`
-	MainSHA       string         `json:"main_sha,omitempty"`
-	AutoCreateRepo bool          `json:"auto_create_repo"`
-	Bootstrapped  bool           `json:"bootstrapped"`
-	MemoryMD      string         `json:"memory_md,omitempty"`
-	DocsSnapshot  json.RawMessage `json:"docs_snapshot,omitempty"`
-	CreatedAt     time.Time      `json:"created_at"`
-	UpdatedAt     time.Time      `json:"updated_at"`
+	ID             string          `json:"id"`
+	Slug           string          `json:"slug"`
+	Name           string          `json:"name"`
+	Description    string          `json:"description"`
+	RepoURL        string          `json:"repo_url"`
+	RepoVisibility string          `json:"repo_visibility"`
+	DefaultBranch  string          `json:"default_branch"`
+	Phase          LifecyclePhase  `json:"phase"`
+	MainSHA        string          `json:"main_sha,omitempty"`
+	AutoCreateRepo bool            `json:"auto_create_repo"`
+	Bootstrapped   bool            `json:"bootstrapped"`
+	MemoryMD       string          `json:"memory_md,omitempty"`
+	DocsSnapshot   json.RawMessage `json:"docs_snapshot,omitempty"`
+	CreatedAt      time.Time       `json:"created_at"`
+	UpdatedAt      time.Time       `json:"updated_at"`
 }
 
 // Milestone groups iterative tasks toward a playable 3D build.
