@@ -13,6 +13,7 @@ dependencies = [
     "pyyaml>=6.0.1",
     "numpy>=1.26.0",
     "scipy>=1.13.0",
+    "soundfile>=0.12.1",
     "pillow>=10.3.0",
     "playwright>=1.45.0",
 ]
@@ -23,6 +24,7 @@ dev = ["pytest>=8.0.0"]
 [project.scripts]
 smitharness-agent = "smitharness.cli:main"
 smitharness-tool = "smitharness.harness.cli_tools:main"
+smitharness-media = "smitharness.harness.cli_media:main"
 
 [tool.setuptools.packages.find]
 where = ["."]

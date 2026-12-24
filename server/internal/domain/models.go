@@ -138,15 +138,16 @@ type Node struct {
 }
 
 type NodeCapabilities struct {
-	OS            string                 `json:"os,omitempty"`
-	Arch          string                 `json:"arch,omitempty"`
-	AgentVersion  string                 `json:"agent_version,omitempty"`
-	BrainProvider string                 `json:"brain_provider,omitempty"`
-	GodotVersion  string                 `json:"godot_version,omitempty"`
-	BlenderVersion string                `json:"blender_version,omitempty"`
-	ChromeReady   bool                   `json:"chrome_ready"`
-	GitHubReady   bool                   `json:"github_ready"`
-	Agents        map[string]AgentStatus `json:"agents,omitempty"`
+	OS             string                 `json:"os,omitempty"`
+	Arch           string                 `json:"arch,omitempty"`
+	AgentVersion   string                 `json:"agent_version,omitempty"`
+	BrainProvider  string                 `json:"brain_provider,omitempty"`
+	GodotVersion   string                 `json:"godot_version,omitempty"`
+	BlenderVersion string                 `json:"blender_version,omitempty"`
+	ChromeReady    bool                   `json:"chrome_ready"`
+	GitHubReady    bool                   `json:"github_ready"`
+	MediaEngines   map[string]bool        `json:"media_engines,omitempty"`
+	Agents         map[string]AgentStatus `json:"agents,omitempty"`
 }
 
 type AgentStatus struct {

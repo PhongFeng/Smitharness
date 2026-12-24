@@ -74,7 +74,7 @@ def assemble_task_prompt(
     repo_dir: Path,
     skills_dir: Path,
     task: dict[str, Any],
-    tools_hint: dict[str, str],
+    tools_hint: dict[str, Any],
 ) -> str:
     """Assemble a concise, high-signal, bounded-context prompt for Codex or Qoder CN."""
     ctx = read_repo_context(repo_dir)
@@ -102,9 +102,16 @@ Work ONLY inside the current working directory. Do NOT push to git remote or swi
 - Blender 5.3 binary: `{tools_hint.get('blender', '')}`
 - **Blender MCP Server (`blender`)**: Live `ahujasid/mcp-for-blender` connected to Blender 5.3 on `localhost:9876` (`get_scene_info`, `execute_blender_code`, `get_viewport_screenshot`, etc.) — use for interactive 3D modeling, UV, PBR shaders, Armature rigging, animation, and viewport screenshot inspection.
 - **Blender Specialist Skills (`arjun988/blender-skills`)**: 96 specialist skills installed (`blender-director`, `hard-surface`, `uv-workflow`, `materials`, `rigging`, `animation`, `export-pipeline`, `reference-image-match`, etc.; catalog at `~/.smitharness/vendor/blender-skills/SKILLS_GUIDE.md`).
+- **Local Apple Silicon AI Multimodal Media CLI**: `{tools_hint.get('media_cli', 'smitharness-media')}` (engines ready: `{tools_hint.get('media_engines', {})}`)
+  - Generate real looping AI BGM (.ogg) via local ACE-Step 1.5: `smitharness-media audio-music --prompt "<style>" --bpm 132 --duration 20 --out audio/exports/<name>.ogg --mirror game/assets/audio/<name>.ogg`
+  - Generate real Foley/SFX (.wav) via local TangoFlux 515M: `smitharness-media audio-sfx --prompt "<sound description>" --duration 2.5 --out audio/exports/<name>.wav --mirror game/assets/audio/<name>.wav`
+  - Generate studio concept image (MLX FLUX): `smitharness-media concept-image --prompt "<asset prompt>" --out art/concepts/<name>.png`
+  - Image-to-3D PBR mesh (Hunyuan3D-2.1-mlx): `smitharness-media mesh-gen --image art/concepts/<name>.png --out art/raw/<name>_raw.glb`
+  - Blender auto-decimate, ground (Z=0), UV & AO PBR optimize: `smitharness-media mesh-optimize --in art/raw/<name>_raw.glb --out art/exports/<name>.glb --mirror game/assets/models/<name>.glb --target-tris 4500 --height-m 3.0`
+  - Search & retarget local mocap BVH clips onto humanoid rig: `smitharness-media motion-search --query "sprint"` / `smitharness-media motion-retarget --rig art/exports/athlete_rig.glb --bvh <clip_id> --action RunSprint --out art/exports/athlete_rig.glb --mirror game/assets/models/athlete_rig.glb`
 - Smitharness verification CLI: `{tools_hint.get('harness_cli', 'smitharness-tool')}`
-  - Validate 3D GLB & render 4-angle preview: `smitharness-tool blender-verify --repo . --glb art/exports/<name>.glb`
-  - Validate audio LUFS/clipping: `smitharness-tool audio-verify --repo .`
+  - Validate 3D GLB, render 4-angle preview & 8-frame animation contact sheets: `smitharness-tool blender-verify --repo . --glb art/exports/<name>.glb`
+  - Validate audio (.wav & .ogg) loudness/clipping & render spectrograms: `smitharness-tool audio-verify --repo .`
   - Validate Godot project & tests: `smitharness-tool godot-verify --repo .`
 
 ## Active Skills

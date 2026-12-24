@@ -1,28 +1,49 @@
 ---
 name: procedural-audio
-version: 1
-description: Deterministic Python DSP synthesis of 3D game SFX and looping ambient/BGM exported as 44.1 kHz 16-bit WAV for Godot 4 Web.
+version: 2
+description: Local Apple Silicon AI audio generation (ACE-Step 1.5 looping BGM + TangoFlux realistic Foley SFX) with deterministic LUFS/peak mastering, OGG/WAV dual-format support, and spectrogram QA.
 ---
 
-# Procedural Audio Synthesis Skill
+# AI Multimodal Audio Production & DSP Mastering Skill
 
 ## When to Use
-Use whenever creating or refining sound effects (SFX: pickup, jump, footsteps, UI click, victory fanfare) or looping ambient/music tracks.
+Use whenever creating or upgrading game music (BGM), ambient soundscapes, Foley sound effects (SFX), or UI audio cues.
 
-## Pipeline Steps
-1. **Deterministic Python Generator**: Write `audio/scripts/generate_audio.py` (or per-clip scripts) using `numpy`, `scipy`, and standard `wave` (fixed `np.random.default_rng(seed)` so output is reproducible).
-2. **Musical & Physical Sound Design**:
-   - Layer oscillators (sine/triangle/filtered noise), pitch envelopes, resonant filters (`scipy.signal.butter`), short attack/release envelopes to eliminate clicks/pops, and subtle harmonic richness.
-   - For looping ambient/BGM, crossfade start/end samples cleanly for click-free loops.
-3. **Mastering & Loudness Discipline**:
-   - Sample rate: `44100 Hz`, 16-bit signed PCM `.wav`.
-   - Normalize peak to `-2.0 dBFS` (strict ceiling `< -0.5 dBFS`, zero clipping).
-   - Ensure RMS is between `-28 dBFS` and `-10 dBFS` (clearly audible, never silent).
-4. **Export & Manifest**:
-   - Save to `audio/exports/<clip>.wav` AND copy to `game/assets/audio/<clip>.wav`.
-   - Update `audio/manifest.yaml` with clip ID, purpose, script path, duration, and status.
-5. **Mandatory Verification Gate**:
-   ```bash
-   smitharness-tool audio-verify --repo .
-   ```
-   Confirm every clip returns `"passed": true`.
+## Tiered Production Policy (NEVER ship robotic raw sine-wave BGM/Foley when local AI models are ready!)
+Check available local engines first:
+```bash
+smitharness-media status
+```
+
+### 1. Adaptive Background Music (BGM) -> Local `ACE-Step 1.5` (`.ogg` Vorbis)
+- Use `smitharness-media audio-music` for all musical BGM tracks (broadcast-grade instrumental tracks with exact BPM, seamless equal-power loop crossfade, `-16 dBFS` RMS / `-1.2 dBFS` peak mastering, compact `.ogg` ~500 KB per 20s):
+  ```bash
+  smitharness-media audio-music \
+    --prompt "sunlit tropical coastal acoustic marimba and breezy chill synth groove, upbeat athletic sports game soundtrack, crisp percussion, instrumental" \
+    --bpm 108 --duration 20 --seed 101 \
+    --out audio/exports/bgm_swim.ogg \
+    --mirror game/assets/audio/bgm_swim.ogg
+  ```
+- Keep WebGL bundle compact: prefer `.ogg` (`AudioStreamOggVorbis` loads natively in Godot 4.8!) for all looping BGM tracks.
+
+### 2. Realistic Foley & Environment SFX -> Local `TangoFlux` 515M (`.wav` PCM 16-bit)
+- Use `smitharness-media audio-sfx` for all physical/world sound effects (ocean water splash, bicycle freehub & wind draft, running footsteps, cheering crowd, starting airhorn, energy drink/bottle, victory brass fanfare):
+  ```bash
+  smitharness-media audio-sfx \
+    --prompt "crisp realistic ocean water freestyle swimming arm splash, clean close recording, no background music" \
+    --duration 1.8 --seed 201 \
+    --out audio/exports/sfx_swim_stroke.wav \
+    --mirror game/assets/audio/sfx_swim_stroke.wav
+  ```
+- Only tiny synthetic UI ticks/beeps (e.g. countdown beep or QTE click) should use pure Python DSP if desired; even those benefit from subtle warm acoustic layering.
+
+### 3. Reproducibility & Manifest
+- Save a reproducible shell/Python driver script at `audio/scripts/generate_audio.py` recording exact `smitharness-media` prompts, seeds, BPMs, and durations.
+- Record every clip in `audio/manifest.yaml` (engine, prompt, seed, format, duration, bus, RMS/Peak).
+- Mirror every file byte-identically from `audio/exports/` into `game/assets/audio/`.
+
+### 4. Mandatory Verification Gate
+```bash
+smitharness-tool audio-verify --repo .
+```
+Confirm every `.wav` and `.ogg` returns `"passed": true`, `"game_synced": true`, non-clipping Peak <= `-0.3 dBFS`, healthy dynamic range, and spectrogram PNG rendered in `audio/previews/<name>.png`. Inspect the spectrograms to confirm rich harmonic/broadband texture (not a single flat tone).

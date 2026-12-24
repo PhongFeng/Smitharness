@@ -1389,6 +1389,25 @@ func (s *Store) SubmitBuildFeedback(ctx context.Context, buildID string, rating 
 	}
 	if completeMilestone && milestoneID != "" {
 		_, _ = tx.Exec(ctx, `UPDATE milestones SET status='completed', updated_at=NOW() WHERE id=$1`, milestoneID)
+		rows, qerr := tx.Query(ctx, `
+			UPDATE tasks
+			SET status='cancelled', error_summary=CASE WHEN error_summary='' THEN 'cancelled on milestone completion' ELSE error_summary END, updated_at=NOW()
+			WHERE milestone_id=$1 AND status IN ('pending','queued')
+			RETURNING id
+		`, milestoneID)
+		if qerr == nil {
+			var cancelled []string
+			for rows.Next() {
+				var cid string
+				if rows.Scan(&cid) == nil {
+					cancelled = append(cancelled, cid)
+				}
+			}
+			rows.Close()
+			for _, cid := range cancelled {
+				_, _ = tx.Exec(ctx, `INSERT INTO task_events(task_id, from_status, to_status, reason) VALUES($1,'pending','cancelled','milestone_completed')`, cid)
+			}
+		}
 	}
 
 	var reflectTask *domain.Task

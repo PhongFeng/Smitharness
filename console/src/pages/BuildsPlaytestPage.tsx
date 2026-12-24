@@ -183,10 +183,51 @@ export function BuildsPlaytestPage({ project }: { project?: Project }) {
               })}
             </div>
 
+            {current.scorecard?.aesthetic_review?.enabled && (
+              <div className="sub-card" style={{ marginTop: 14, borderColor: 'var(--accent-border)' }}>
+                <div className="row" style={{ justifyContent: 'space-between', marginBottom: 8 }}>
+                  <strong>多模态审美评审 · {current.scorecard.aesthetic_review.overall_score.toFixed(1)} / 100</strong>
+                  <span className={`pill ${current.scorecard.aesthetic_review.passed ? 'ok' : 'warn'}`}>
+                    <span className="dot" />
+                    {current.scorecard.aesthetic_review.passed ? 'AESTHETIC PASS' : 'NEEDS POLISH'}
+                  </span>
+                </div>
+                {current.scorecard.aesthetic_review.summary && (
+                  <p className="muted" style={{ marginBottom: 10 }}>{current.scorecard.aesthetic_review.summary}</p>
+                )}
+                {current.scorecard.aesthetic_review.dimensions && (
+                  <div className="grid-2" style={{ gap: 8, marginBottom: 10 }}>
+                    {Object.entries(current.scorecard.aesthetic_review.dimensions).map(([dk, dv]) => (
+                      <div key={dk} style={{ fontSize: 12 }}>
+                        <div className="row" style={{ justifyContent: 'space-between' }}>
+                          <span className="mono">{dk}</span>
+                          <span className="mono">{dv.score}/{dv.max}</span>
+                        </div>
+                        <div className="score-bar-track">
+                          <div className="score-bar-fill" style={{ width: `${dv.max > 0 ? Math.min(100, (dv.score / dv.max) * 100) : 0}%` }} />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {current.scorecard.aesthetic_review.defects?.length ? (
+                  <div className="stack" style={{ gap: 6 }}>
+                    {current.scorecard.aesthetic_review.defects.slice(0, 6).map((d, idx) => (
+                      <div key={idx} style={{ fontSize: 12, color: 'var(--muted)' }}>
+                        <span className="pill warn" style={{ marginRight: 6 }}>{d.discipline || 'art'}</span>
+                        {d.asset ? <span className="mono" style={{ marginRight: 6 }}>{d.asset}</span> : null}
+                        <span>{d.issue}</span>
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+            )}
+
             {current.previews?.length ? (
               <div style={{ marginTop: 18 }}>
                 <h4 style={{ marginBottom: 10, fontSize: 13.5, color: 'var(--muted)' }}>
-                  多模态产物预览（运行截图 · 3D 四视角 · 音频试听）
+                  多模态产物预览（运行截图 · 3D 四视角 · 8 帧动作连拍 · 音频频谱与试听）
                 </h4>
                 <div className="preview-grid">
                   {current.previews.map((pv, i) => (

@@ -13,6 +13,7 @@ from typing import Any
 from smitharness import __version__
 from smitharness.client import ControlPlaneClient
 from smitharness.config import AgentConfig
+from smitharness.evolution.critic import AestheticReviewResult, run_multimodal_aesthetic_critic
 from smitharness.evolution.memory import append_lessons, read_memory, write_memory
 from smitharness.evolution.scorecard import compute_scorecard
 from smitharness.evolution.skills import SkillManager
@@ -21,6 +22,7 @@ from smitharness.gitops.repo import bootstrap_game_repo
 from smitharness.harness.audio_dsp import verify_audio_directory
 from smitharness.harness.blender_pbr import verify_art_directory
 from smitharness.harness.godot_3d import export_godot_web, verify_godot_project
+from smitharness.harness.media_lock import probe_media_engines
 from smitharness.harness.web_qa import verify_web_build
 from smitharness.kernel.brain import build_brain
 from smitharness.kernel.context import assemble_task_prompt, read_repo_context
@@ -118,6 +120,7 @@ class SmitharnessAgent:
             "blender_version": blender_ver,
             "chrome_ready": chrome_ok,
             "github_ready": gh_ok,
+            "media_engines": probe_media_engines(self.cfg),
             "agents": agents_status,
         }
 
@@ -322,6 +325,8 @@ class SmitharnessAgent:
                     "godot": self.cfg.tools.godot,
                     "blender": self.cfg.tools.blender,
                     "harness_cli": shutil.which("smitharness-tool") or "smitharness-tool",
+                    "media_cli": shutil.which("smitharness-media") or "smitharness-media",
+                    "media_engines": probe_media_engines(self.cfg),
                 },
             )
             emit("system", f"Delegating discipline={task['discipline']} to {agent_id}")
@@ -399,6 +404,11 @@ class SmitharnessAgent:
                     if p.exists():
                         art = self.client.upload_artifact(run_id, project_id, "preview_3d", p, "image/png")
                         uploaded.append({"artifact_id": art["id"], "kind": "preview_3d", "label": p.name})
+                for rel_sheet in (c.animation_sheets or {}).values():
+                    sp = wt_dir / rel_sheet
+                    if sp.exists() and self.client is not None:
+                        art = self.client.upload_artifact(run_id, project_id, "anim_sheet", sp, "image/png")
+                        uploaded.append({"artifact_id": art["id"], "kind": "anim_sheet", "label": sp.name})
             failed = [c for c in checks if not c.passed]
             emit("harness", f"Blender PBR gate: {len(checks) - len(failed)}/{len(checks)} GLBs passed")
             if failed:
@@ -410,13 +420,19 @@ class SmitharnessAgent:
             for c in checks:
                 if self.client is not None and Path(c.path).exists():
                     p = Path(c.path)
-                    art = self.client.upload_artifact(run_id, project_id, "audio", p, "audio/wav")
+                    mt = "audio/ogg" if p.suffix.lower() == ".ogg" else "audio/wav"
+                    art = self.client.upload_artifact(run_id, project_id, "audio", p, mt)
                     uploaded.append({"artifact_id": art["id"], "kind": "audio", "label": p.name})
+                if c.preview_png and self.client is not None:
+                    sp = wt_dir / c.preview_png
+                    if sp.exists():
+                        art = self.client.upload_artifact(run_id, project_id, "spectrogram", sp, "image/png")
+                        uploaded.append({"artifact_id": art["id"], "kind": "spectrogram", "label": sp.name})
             failed = [c for c in checks if not c.passed]
-            emit("harness", f"Audio DSP gate: {len(checks) - len(failed)}/{len(checks)} WAVs passed")
+            emit("harness", f"Audio DSP gate: {len(checks) - len(failed)}/{len(checks)} clips passed")
             if failed:
                 return False, "; ".join(f"{Path(f.path).name}: {f.issues}" for f in failed), uploaded
-            return True, f"Audio DSP verified ({len(checks)} WAV)", uploaded
+            return True, f"Audio DSP verified ({len(checks)} clips)", uploaded
 
         if discipline in ("godot_dev", "ui", "tech"):
             if Path(self.cfg.tools.godot).exists():
@@ -461,12 +477,34 @@ class SmitharnessAgent:
                     qa_script_path=qa_script if qa_script.exists() else None,
                 )
 
+            # Optional Step 5: Independent Multimodal Aesthetic Critic (skipped on zero-LLM on-demand verify)
+            aesthetic_res: AestheticReviewResult | None = None
+            is_on_demand = int(task.get("sequence") or 0) == 998
+            if self.cfg.media.enable_aesthetic_critic and not is_on_demand and export_res.passed:
+                emit("harness", "Step 5/5: Running independent Multimodal Aesthetic Critic over screenshots, 8-frame sheets & audio")
+                aesthetic_res = run_multimodal_aesthetic_critic(
+                    self.brain,
+                    repo_dir=wt_dir,
+                    project_name=project["name"],
+                    web_qa=web_qa_res,
+                    art_checks=art_checks,
+                    audio_checks=audio_checks,
+                    preferred_agent=task.get("agent") or "codex",
+                    emit=lambda k, m: emit(k, m),
+                )
+                if aesthetic_res.enabled:
+                    emit(
+                        "harness",
+                        f"Aesthetic Critic: {aesthetic_res.overall_score:.1f}/100 (passed={aesthetic_res.passed}, defects={len(aesthetic_res.defects)})",
+                    )
+
             scorecard = compute_scorecard(
                 godot=godot_res,
                 export=export_res,
                 web_qa=web_qa_res,
                 art_checks=art_checks,
                 audio_checks=audio_checks,
+                aesthetic_review=aesthetic_res,
             )
             emit("harness", f"Build Scorecard: {scorecard.overall_score:.1f}/100 (passed={scorecard.passed})")
 
@@ -491,11 +529,22 @@ class SmitharnessAgent:
                         if p.exists():
                             a = self.client.upload_artifact(run_id, project["id"], "preview_3d", p, "image/png")
                             previews.append({"artifact_id": a["id"], "kind": "preview_3d", "label": p.name})
-                for auc in audio_checks[:8]:
+                    for rel_sheet in (ac.animation_sheets or {}).values():
+                        sp = wt_dir / rel_sheet
+                        if sp.exists():
+                            a = self.client.upload_artifact(run_id, project["id"], "anim_sheet", sp, "image/png")
+                            previews.append({"artifact_id": a["id"], "kind": "anim_sheet", "label": sp.name})
+                for auc in audio_checks[:12]:
                     p = Path(auc.path)
                     if p.exists():
-                        a = self.client.upload_artifact(run_id, project["id"], "audio", p, "audio/wav")
+                        mt = "audio/ogg" if p.suffix.lower() == ".ogg" else "audio/wav"
+                        a = self.client.upload_artifact(run_id, project["id"], "audio", p, mt)
                         previews.append({"artifact_id": a["id"], "kind": "audio", "label": p.name})
+                    if auc.preview_png:
+                        sp = wt_dir / auc.preview_png
+                        if sp.exists():
+                            a = self.client.upload_artifact(run_id, project["id"], "spectrogram", sp, "image/png")
+                            previews.append({"artifact_id": a["id"], "kind": "spectrogram", "label": sp.name})
 
             # Save scorecard into .smitharness/evals/ and merge so eval history lives in Git
             evals_dir = wt_dir / ".smitharness" / "evals"

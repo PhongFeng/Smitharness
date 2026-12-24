@@ -35,6 +35,18 @@ class GitHubConfig(BaseModel):
     visibility: Literal["private", "public"] = "private"
 
 
+class MediaConfig(BaseModel):
+    """Isolated local Apple Silicon AI media generation environments & motion library."""
+
+    music_env: str = str(Path.home() / ".smitharness/media_envs/audio-music")
+    sfx_env: str = str(Path.home() / ".smitharness/media_envs/audio-sfx")
+    gen3d_env: str = str(Path.home() / ".smitharness/media_envs/gen-3d")
+    vendor_dir: str = str(Path.home() / ".smitharness/vendor")
+    motion_library_dir: str = str(Path.home() / ".smitharness/motion_library")
+    lock_file: str = str(Path.home() / ".smitharness/media.lock")
+    enable_aesthetic_critic: bool = True
+
+
 class AgentConfig(BaseModel):
     server_url: str = "https://smitharness.agentrib.com"
     server_interface: str = ""  # e.g. "en1" on macOS when VPN is active
@@ -47,6 +59,7 @@ class AgentConfig(BaseModel):
     brain: BrainConfig = Field(default_factory=BrainConfig)
     tools: ToolsConfig = Field(default_factory=ToolsConfig)
     github: GitHubConfig = Field(default_factory=GitHubConfig)
+    media: MediaConfig = Field(default_factory=MediaConfig)
 
     @property
     def state_path(self) -> Path:

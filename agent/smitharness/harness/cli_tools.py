@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 from .audio_dsp import verify_audio_directory
-from .blender_pbr import render_glb_turntable, verify_art_directory, verify_glb_file
+from .blender_pbr import render_glb_animation_sheets, render_glb_turntable, verify_art_directory, verify_glb_file
 from .godot_3d import export_godot_web, verify_godot_project
 from .web_qa import verify_web_build
 
@@ -41,9 +41,15 @@ def main(argv: list[str] | None = None) -> int:
         if args.glb:
             glb_path = (repo / args.glb).resolve()
             res = verify_glb_file(glb_path, max_triangles=args.max_triangles)
-            preview = repo / "art" / "previews" / f"{glb_path.stem}.png"
+            previews_dir = repo / "art" / "previews"
+            preview = previews_dir / f"{glb_path.stem}.png"
             if render_glb_turntable(args.blender, glb_path, preview):
                 res.preview_png = str(preview.relative_to(repo).as_posix())
+            if res.animations:
+                sheets = render_glb_animation_sheets(args.blender, glb_path, previews_dir)
+                res.animation_sheets = {
+                    clip: str(path.relative_to(repo).as_posix()) for clip, path in sheets.items()
+                }
             print(json.dumps(res.to_dict(), ensure_ascii=False, indent=2))
             return 0 if res.passed else 1
         items = verify_art_directory(repo, blender_bin=args.blender, max_triangles=args.max_triangles)

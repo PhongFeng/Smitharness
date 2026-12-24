@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from smitharness.evolution.critic import AestheticReviewResult
 from smitharness.harness.audio_dsp import AudioCheckResult
 from smitharness.harness.blender_pbr import GlbCheckResult
 from smitharness.harness.godot_3d import GodotExportResult, GodotVerifyResult
@@ -14,13 +15,17 @@ class BuildScorecard:
     overall_score: float
     passed: bool
     dimensions: dict[str, Any]
+    aesthetic_review: AestheticReviewResult | None = None
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        out: dict[str, Any] = {
             "overall_score": round(self.overall_score, 1),
             "passed": self.passed,
             "dimensions": self.dimensions,
         }
+        if self.aesthetic_review is not None:
+            out["aesthetic_review"] = self.aesthetic_review.to_dict()
+        return out
 
 
 def compute_scorecard(
@@ -30,6 +35,7 @@ def compute_scorecard(
     web_qa: WebQAResult | None,
     art_checks: list[GlbCheckResult],
     audio_checks: list[AudioCheckResult],
+    aesthetic_review: AestheticReviewResult | None = None,
 ) -> BuildScorecard:
     """Compute a transparent 0-100 quantitative Scorecard for a Godot 3D Web build."""
     # Weights: Godot check/tests (25), Web export & size (20), Chrome WebGL QA (25), Blender PBR (15), Audio DSP (15)
@@ -68,6 +74,7 @@ def compute_scorecard(
     return BuildScorecard(
         overall_score=overall,
         passed=passed,
+        aesthetic_review=aesthetic_review,
         dimensions={
             "godot_3d": {"score": round(godot_score, 1), "max": 25, "detail": godot.to_dict()},
             "web_export": {"score": round(export_score, 1), "max": 20, "detail": export.to_dict()},

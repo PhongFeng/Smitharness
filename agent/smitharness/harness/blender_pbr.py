@@ -24,6 +24,7 @@ class GlbCheckResult:
     game_synced: bool | None = None
     issues: list[str] = field(default_factory=list)
     preview_png: str = ""
+    animation_sheets: dict[str, str] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -39,6 +40,7 @@ class GlbCheckResult:
             "game_synced": self.game_synced,
             "issues": self.issues,
             "preview_png": self.preview_png,
+            "animation_sheets": self.animation_sheets,
         }
 
 
@@ -261,6 +263,171 @@ def _load_asset_budgets(repo_dir: Path, fallback_max: int) -> tuple[int, dict[st
         return fallback_max, {}
 
 
+_ANIM_SHEET_BLENDER_PY = r"""
+import bpy, json, math, os, re, sys
+from mathutils import Vector
+
+argv = sys.argv
+args = argv[argv.index("--") + 1:]
+glb_path, out_dir, glb_stem = args[0], args[1], args[2]
+
+bpy.ops.wm.read_factory_settings(use_empty=True)
+bpy.ops.import_scene.gltf(filepath=glb_path)
+
+meshes = [o for o in bpy.context.scene.objects if o.type == 'MESH']
+armatures = [o for o in bpy.context.scene.objects if o.type == 'ARMATURE']
+actions = list(bpy.data.actions)
+if not meshes or not actions:
+    print("ANIM_SHEETS_JSON:{}")
+    sys.exit(0)
+
+scene = bpy.context.scene
+scene.render.engine = 'BLENDER_WORKBENCH'
+scene.display.shading.light = 'STUDIO'
+scene.display.shading.color_type = 'MATERIAL'
+scene.render.resolution_x = 256
+scene.render.resolution_y = 256
+scene.render.film_transparent = False
+if scene.world is None:
+    scene.world = bpy.data.worlds.new("World")
+scene.world.color = (0.07, 0.10, 0.16)
+
+cam_data = bpy.data.cameras.new("AnimCam")
+cam_obj = bpy.data.objects.new("AnimCam", cam_data)
+scene.collection.objects.link(cam_obj)
+scene.camera = cam_obj
+
+def compute_bounds():
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    coords = []
+    for obj in meshes:
+        ev = obj.evaluated_get(depsgraph)
+        for v in ev.bound_box:
+            coords.append(ev.matrix_world @ Vector(v))
+    if not coords:
+        return Vector((0, 0, 0.9)), 1.0
+    min_v = Vector((min(c.x for c in coords), min(c.y for c in coords), min(c.z for c in coords)))
+    max_v = Vector((max(c.x for c in coords), max(c.y for c in coords), max(c.z for c in coords)))
+    return (min_v + max_v) * 0.5, max((max_v - min_v).length * 0.5, 0.35)
+
+os.makedirs(out_dir, exist_ok=True)
+target_arm = armatures[0] if armatures else meshes[0]
+if target_arm.animation_data is None:
+    target_arm.animation_data_create()
+# Mute NLA tracks so assigning action drives evaluation cleanly
+for tr in list(target_arm.animation_data.nla_tracks):
+    tr.mute = True
+
+manifest = {}
+for act in actions[:8]:
+    f0, f1 = act.frame_range
+    if f1 <= f0:
+        f0, f1 = 1.0, 24.0
+    target_arm.animation_data.action = act
+    # Blender 5.x slotted actions support
+    if hasattr(act, "slots") and len(act.slots) > 0 and hasattr(target_arm.animation_data, "action_slot"):
+        try:
+            target_arm.animation_data.action_slot = act.slots[0]
+        except Exception:
+            pass
+    safe = re.sub(r"[^a-zA-Z0-9_-]+", "_", act.name).strip("_") or "clip"
+    tiles = []
+    # 8 phases: top row 3/4 view (az=0.65), bottom row crisp side view (az=1.57)
+    for idx in range(8):
+        phase = idx / 8.0
+        frame = f0 + (f1 - f0) * phase
+        scene.frame_set(int(round(frame)), subframe=frame - int(round(frame)))
+        bpy.context.view_layer.update()
+        center, radius = compute_bounds()
+        dist = radius * 2.55
+        az = math.pi * 0.22 if idx < 4 else math.pi * 0.50
+        el = 0.20 if idx < 4 else 0.12
+        pos = center + Vector((
+            dist * math.cos(el) * math.sin(az),
+            -dist * math.cos(el) * math.cos(az),
+            dist * math.sin(el),
+        ))
+        cam_obj.location = pos
+        cam_obj.rotation_euler = (center - pos).to_track_quat('-Z', 'Y').to_euler()
+        tile_path = os.path.join(out_dir, f".{glb_stem}__{safe}_f{idx}.png")
+        scene.render.filepath = tile_path
+        bpy.ops.render.render(write_still=True)
+        tiles.append(tile_path)
+    manifest[act.name] = {"safe": safe, "tiles": tiles}
+
+print("ANIM_SHEETS_JSON:" + json.dumps(manifest))
+"""
+
+
+def render_glb_animation_sheets(
+    blender_bin: str,
+    glb_path: Path,
+    previews_dir: Path,
+    timeout_sec: int = 180,
+) -> dict[str, Path]:
+    """Render 8-phase (4x2) animation contact sheet PNGs for every animation clip in a rigged GLB."""
+    if not blender_bin or not Path(blender_bin).exists() or not glb_path.exists():
+        return {}
+    previews_dir.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile("w", suffix=".py", delete=False, encoding="utf-8") as tf:
+        tf.write(_ANIM_SHEET_BLENDER_PY)
+        script_path = Path(tf.name)
+    out_map: dict[str, Path] = {}
+    try:
+        proc = subprocess.run(
+            [
+                blender_bin,
+                "--background",
+                "--factory-startup",
+                "--python",
+                str(script_path),
+                "--",
+                str(glb_path),
+                str(previews_dir),
+                glb_path.stem,
+            ],
+            capture_output=True,
+            text=True,
+            timeout=timeout_sec,
+        )
+        if proc.returncode != 0:
+            return {}
+        raw_manifest: dict[str, Any] = {}
+        for line in proc.stdout.splitlines():
+            if line.startswith("ANIM_SHEETS_JSON:"):
+                raw_manifest = json.loads(line.split("ANIM_SHEETS_JSON:", 1)[1].strip())
+                break
+        if not raw_manifest:
+            return {}
+
+        from PIL import Image, ImageDraw
+
+        for clip_name, meta in raw_manifest.items():
+            tiles = [Path(p) for p in meta.get("tiles") or []]
+            if len(tiles) != 8 or not all(t.exists() for t in tiles):
+                for t in tiles:
+                    t.unlink(missing_ok=True)
+                continue
+            sheet = Image.new("RGB", (1024, 512), (18, 25, 40))
+            draw = ImageDraw.Draw(sheet)
+            for idx, tile in enumerate(tiles):
+                col, row = idx % 4, idx // 4
+                with Image.open(tile) as img:
+                    sheet.paste(img.convert("RGB").resize((256, 256)), (col * 256, row * 256))
+                view_tag = "3/4" if row == 0 else "SIDE"
+                draw.rectangle([col * 256 + 4, row * 256 + 4, col * 256 + 96, row * 256 + 22], fill=(10, 12, 18))
+                draw.text((col * 256 + 8, row * 256 + 7), f"{int(idx * 12.5)}% {view_tag}", fill=(248, 250, 252))
+                tile.unlink(missing_ok=True)
+            out_png = previews_dir / f"{glb_path.stem}__{meta['safe']}_sheet.png"
+            sheet.save(out_png, format="PNG")
+            out_map[clip_name] = out_png
+        return out_map
+    except Exception:
+        return {}
+    finally:
+        script_path.unlink(missing_ok=True)
+
+
 def verify_art_directory(
     repo_dir: Path,
     blender_bin: str = "",
@@ -297,5 +464,10 @@ def verify_art_directory(
             preview_path = previews_dir / f"{glb.stem}.png"
             if render_glb_turntable(blender_bin, glb, preview_path):
                 res.preview_png = str(preview_path.relative_to(repo_dir).as_posix())
+            if res.animations:
+                sheets = render_glb_animation_sheets(blender_bin, glb, previews_dir)
+                res.animation_sheets = {
+                    clip: str(path.relative_to(repo_dir).as_posix()) for clip, path in sheets.items()
+                }
         results.append(res)
     return results

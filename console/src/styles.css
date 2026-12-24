@@ -235,6 +235,7 @@ button { font: inherit; }
   height: 36px; padding: 0 14px; border-radius: 9px;
   border: 1px solid var(--border-strong); background: var(--surface-2); color: var(--ink);
   font-size: 13px; font-weight: 600; cursor: pointer;
+  white-space: nowrap; flex-shrink: 0;
   transition: background .15s, border-color .15s, color .15s, transform .15s;
 }
 .btn:hover:not(:disabled) { background: var(--surface-hover); border-color: rgba(255, 255, 255, 0.26); }

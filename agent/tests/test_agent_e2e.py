@@ -10,12 +10,15 @@ from typing import Any
 
 import numpy as np
 
-from smitharness.config import AgentConfig, BrainConfig, GitHubConfig, ToolsConfig
+from smitharness.config import AgentConfig, BrainConfig, GitHubConfig, MediaConfig, ToolsConfig
+from smitharness.evolution.critic import parse_aesthetic_review
 from smitharness.evolution.scorecard import compute_scorecard
 from smitharness.evolution.skills import SkillManager
-from smitharness.harness.audio_dsp import verify_audio_directory, verify_wav_file
+from smitharness.harness.audio_dsp import verify_audio_directory, verify_audio_file, verify_wav_file
 from smitharness.harness.blender_pbr import verify_art_directory, verify_glb_file
 from smitharness.harness.godot_3d import GodotExportResult, GodotVerifyResult
+from smitharness.harness.media_lock import acquire_media_lock, probe_media_engines
+from smitharness.harness.motion_retarget import search_motion_library
 from smitharness.harness.web_qa import WebQAResult, image_mean_abs_diff
 from smitharness.kernel.brain import extract_json_object
 from smitharness.kernel.loop import SmitharnessAgent
@@ -287,6 +290,57 @@ def test_scorecard_computation() -> None:
     )
     assert sc.passed is True
     assert sc.overall_score == 100.0
+
+
+def test_scorecard_v2_aesthetic_critic_and_media_helpers(tmp_path: Path) -> None:
+    review = parse_aesthetic_review(
+        {
+            "summary": "Crisp coastal lighting and fluid running stride.",
+            "dimensions": {
+                "visual_world": {"score": 22, "max": 25, "notes": "Rich PBR textures"},
+                "character_motion": {"score": 21, "max": 25, "notes": "Natural arm swing"},
+                "audio_quality": {"score": 23, "max": 25, "notes": "Warm AI BGM"},
+                "ui_clarity": {"score": 22, "max": 25, "notes": "Clean HUD"},
+            },
+            "defects": [{"discipline": "ui", "severity": "low", "asset": "title", "issue": "minor margin"}],
+        }
+    )
+    assert review.enabled and review.passed and review.overall_score == 88.0
+    sc = compute_scorecard(
+        godot=GodotVerifyResult(passed=True, import_ok=True, tests_ok=True),
+        export=GodotExportResult(passed=True, zip_path="web-build.zip", bundle_mb=12.0, file_count=5),
+        web_qa=WebQAResult(passed=True, load_time_ms=1900, canvas_found=True, canvas_non_blank=True, pixel_stddev=34.0),
+        art_checks=[],
+        audio_checks=[],
+        aesthetic_review=review,
+    )
+    d = sc.to_dict()
+    assert d["aesthetic_review"]["overall_score"] == 88.0
+
+    # Audio spectrogram preview + dynamic range metrics
+    wav_path = tmp_path / "audio/exports/test_tone.wav"
+    _write_wav(wav_path, amplitude=0.5, duration_sec=0.5)
+    spec_png = tmp_path / "audio/previews/test_tone.png"
+    res = verify_audio_file(wav_path, preview_out=spec_png)
+    assert res.passed and spec_png.exists() and res.spectral_centroid_hz > 200.0
+
+    # Media lock & motion search
+    lock_file = tmp_path / "media.lock"
+    with acquire_media_lock(lock_file):
+        assert lock_file.exists()
+
+    lib = tmp_path / "motion_lib"
+    lib.mkdir()
+    (lib / "index.json").write_text(
+        json.dumps({"clips": [{"id": "run_sprint", "title": "Athletic Sprint", "tags": ["run", "sprint"], "file": "run_sprint.bvh"}]}),
+        encoding="utf-8",
+    )
+    hits = search_motion_library(lib, "sprint")
+    assert len(hits) == 1 and hits[0]["id"] == "run_sprint"
+
+    cfg = AgentConfig(state_dir=str(tmp_path), media=MediaConfig(motion_library_dir=str(lib)))
+    engines = probe_media_engines(cfg)
+    assert engines["motion_library"] is True
 
 
 def test_full_mock_agent_lifecycle_with_git_merge_queue(tmp_path: Path) -> None:

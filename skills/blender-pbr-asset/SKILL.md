@@ -1,37 +1,66 @@
 ---
 name: blender-pbr-asset
-version: 3
-description: Interactive Blender 5.3 MCP (ahujasid/mcp-for-blender) + 96 specialist Blender skills (arjun988/blender-skills) + Git-reproducible PBR, rigging, animation, and GLB export workflow.
+version: 4
+description: Hybrid AI-to-3D PBR pipeline (mflux concept image + Hunyuan3D-2.1-mlx + Blender 5.3 MCP decimate/UV/AO bake) plus Standard Humanoid Mocap BVH Retargeting and mandatory 8-frame Animation Contact Sheet verification.
 ---
 
-# Blender 5.3 MCP + Specialist Skills Production Pipeline
+# Hybrid AI-3D + Blender 5.3 MCP + Mocap Animation Pipeline
 
 ## When to Use
-Use whenever creating or refining 3D models, props, characters, environments, PBR materials, armatures/skinning, or animations.
+Use whenever creating or upgrading 3D characters, vehicles, environment landmarks, foliage, architecture, PBR materials, armatures/skinning, or character animations.
 
-## Step 1: Route via `arjun988/blender-skills`
-96 specialist skills are pre-installed for your CLI (full catalog: `~/.smitharness/vendor/blender-skills/SKILLS_GUIDE.md`).
-- Always consult **`blender-director`** first to compose the right specialist chain:
-  - Props / Hard-Surface: `blender-director` -> `hard-surface` -> `uv-workflow` -> `materials` -> `asset-optimization` -> `export-pipeline`
-  - Characters / Rigging / Animation: `blender-director` -> `retopology` -> `uv-workflow` -> `materials` -> `rigging` -> `animation` -> `export-pipeline`
-  - Reference Matching: `blender-director` -> `reference-image-match`
+## Step 1: Choose the Right Production Track
+Check local engines first (`smitharness-media status`) and consult `blender-director` from `arjun988/blender-skills` (`~/.smitharness/vendor/blender-skills/SKILLS_GUIDE.md`).
 
-## Step 2: Drive Live Blender 5.3 via `blender` MCP
-The `blender` MCP server (`ahujasid/mcp-for-blender`, connected to live Blender 5.3 on `localhost:9876`) is enabled for interactive work:
-1. Inspect scene state (`get_scene_info`) and reset cleanly for each standalone asset (`bpy.ops.wm.read_factory_settings(use_empty=True)` inside `execute_blender_code`).
-2. Build clean geometry at real-world scale (1 unit = 1 meter, resting on `Z=0`), unwrap UVs (`TEXCOORD_0`), and build PBR `Principled BSDF` materials (Blender 5.3 enables material node trees automatically; avoid deprecated `mat.use_nodes = True`).
-3. For rigged/animated assets: build clear Armature hierarchy (`Root`, `Spine`, `Head`, etc.), bind with `ARMATURE_AUTO` or explicit deterministic vertex groups, keyframe Pose bones cleanly at 24/30 fps, name every Action (`Idle`, `Walk`, `Attack`), and push multi-clip Actions onto NLA Tracks.
-4. Use **`get_viewport_screenshot`** during iteration to visually inspect silhouette, proportions, materials, and poses, refining until visually crisp.
+### Track A — Organic, Architectural & Rich Environment Props (AI Image -> 3D PBR -> Blender Optimize)
+Avoid building trees, rocks, cliffs, buildings, tents, or lighthouses out of raw untextured Blender cubes!
+1. Generate a clean isolated studio concept reference with local MLX FLUX:
+   ```bash
+   smitharness-media concept-image \
+     --prompt "stylized low-poly coastal lighthouse with red and white stripes on rocky base, clean isolated studio background, 3/4 view, sunlit vibrant colors, game asset" \
+     --seed 11 --out art/concepts/lighthouse.png
+   ```
+2. Convert concept image to textured 3D mesh via local `Hunyuan3D-2.1-mlx`:
+   ```bash
+   smitharness-media mesh-gen --image art/concepts/lighthouse.png --out art/raw/lighthouse_raw.glb
+   ```
+3. Decimate to WebGL budget, ground cleanly at `Z=0`, apply UV + AO PBR depth, and mirror into Godot:
+   ```bash
+   smitharness-media mesh-optimize \
+     --in art/raw/lighthouse_raw.glb \
+     --out art/exports/lighthouse.glb \
+     --mirror game/assets/models/lighthouse.glb \
+     --target-tris 4500 --height-m 12.0
+   ```
+4. Inspect the 4-angle turntable `art/previews/lighthouse.png` and refine in live Blender 5.3 MCP (`localhost:9876`) if needed.
 
-## Step 3: Export `.glb` & Persist Reproducible Sources in Git
-1. Save the final reproducible Python script to `art/blender/<asset_name>.py` (and optionally save `.blend` when helpful) so any future milestone can re-run or tweak the asset deterministically.
-2. Export `.glb` for Godot 4 WebGL (`gl_compatibility`):
-   - Static props: `export_format='GLB', export_yup=True, export_apply=True, export_materials='EXPORT'`
-   - Rigged/skinned meshes: **MUST** use `export_apply=False, export_animations=True` so `Skeleton3D` skinning weights & animations survive export!
-3. Save `.glb` to both `art/exports/<asset_name>.glb` and `game/assets/models/<asset_name>.glb` (byte-identical), and update `art/manifest.yaml`.
+### Track B — Mechanical & Rigged Precision Assets (Live Blender 5.3 MCP + Procedural Textures/AO)
+For vehicles with functional pivots (`road_bike.glb`) or rigged humanoid characters (`athlete_rig.glb`):
+1. Drive live Blender 5.3 MCP (`get_scene_info`, `execute_blender_code`, `get_viewport_screenshot`).
+2. **NEVER use flat untextured plastic colors**: enrich PBR `Principled BSDF` materials with procedural noise/roughness variation, subtle Ambient Occlusion (`ShaderNodeAmbientOcclusion` multiplied into Base Color), and beveled crisp edges.
+3. Follow the **Standard Humanoid Rig Contract** (`Hips, Spine, Chest, Neck, Head, Shoulder_L/R, UpperArm_L/R, Forearm_L/R, Hand_L/R, Thigh_L/R, Shin_L/R, Foot_L/R`) so real mocap BVH clips retarget cleanly.
 
-## Step 4: Mandatory Verification Gate
+### Track C — Realistic Character Animations (Mocap BVH Retargeting + 8-Frame Visual Audit)
+NEVER hand-code stiff `math.sin()` limb angles when real biomechanical motion clips exist!
+1. Search the local mocap BVH library:
+   ```bash
+   smitharness-media motion-search --query "sprint"
+   ```
+2. Retarget real/biomechanical BVH clips directly onto your rigged GLB (in-place, seamless cyclic loop, preserving other NLA tracks):
+   ```bash
+   smitharness-media motion-retarget \
+     --rig art/exports/athlete_rig.glb \
+     --bvh run_sprint \
+     --action RunSprint \
+     --out art/exports/athlete_rig.glb \
+     --mirror game/assets/models/athlete_rig.glb
+   ```
+3. For prop-constrained clips (e.g. `BikePedal`), fine-tune hand/foot contact in Blender 5.3 MCP against the actual bike grip/pedal anchors, export with **`export_apply=False, export_animations=True`**, and visually inspect the rendered **8-frame Animation Contact Sheet** (`art/previews/<asset>__<clip>_sheet.png`)!
+
+## Step 2: Mandatory Verification Gate
 ```bash
 smitharness-tool blender-verify --repo . --glb art/exports/<asset_name>.glb
 ```
-Confirm `passed: true`, triangles within budget (<= 12,000 hero / <= 5,000 prop; hard gate 25,000 unless overridden in `.smitharness/asset_budgets.json`), UV + PBR present, `has_skinning: true` on all rigged assets (`JOINTS_0` + `WEIGHTS_0` verified), expected `animations` listed, byte-identical mirror at `game/assets/models/<asset_name>.glb`, and 4-angle preview rendered in `art/previews/<asset_name>.png`.
+Confirm:
+- `passed: true`, `game_synced: true`, triangles within budget, `has_uv: true`, `has_pbr_material: true`;
+- On rigged characters: `has_skinning: true`, all expected `animations` present, and **every 8-frame Animation Contact Sheet PNG** visually inspected for smooth biomechanics, zero floating/clipping, and natural limb arcs.

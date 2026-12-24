@@ -43,6 +43,7 @@ export interface NodeCapabilities {
   blender_version?: string;
   chrome_ready?: boolean;
   github_ready?: boolean;
+  media_engines?: Record<string, boolean>;
   agents?: Record<string, AgentStatus>;
 }
 
@@ -150,6 +151,16 @@ export interface BuildPreview {
   label: string;
 }
 
+export interface AestheticReview {
+  enabled: boolean;
+  skipped_reason?: string;
+  overall_score: number;
+  passed: boolean;
+  dimensions?: Record<string, { score: number; max: number; notes?: string }>;
+  defects?: Array<{ discipline?: string; severity?: string; asset?: string; issue: string; fix?: string }>;
+  summary?: string;
+}
+
 export interface Build {
   id: string;
   project_id: string;
@@ -161,6 +172,7 @@ export interface Build {
     overall_score?: number;
     passed?: boolean;
     dimensions?: Record<string, { score: number; max: number; detail?: unknown; count?: number; passed_count?: number }>;
+    aesthetic_review?: AestheticReview;
   };
   previews?: BuildPreview[];
   overall_score: number;

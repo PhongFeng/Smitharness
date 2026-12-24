@@ -90,6 +90,20 @@ export function NodePage() {
                 </div>
               </div>
 
+              {n.capabilities.media_engines && Object.keys(n.capabilities.media_engines).length > 0 && (
+                <div className="sub-card" style={{ marginBottom: 14 }}>
+                  <div className="dim" style={{ marginBottom: 8 }}>本地多模态资产引擎（Apple Silicon 隔离环境）</div>
+                  <div className="row" style={{ gap: 8 }}>
+                    {Object.entries(n.capabilities.media_engines).map(([eng, ok]) => (
+                      <span key={eng} className={`pill mono ${ok ? 'ok' : ''}`}>
+                        <span className="dot" />
+                        {eng}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               {agentEntries.length > 0 && (
                 <div className="grid-2">
                   {agentEntries.map(([aid, st]) => (
