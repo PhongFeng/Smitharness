@@ -272,7 +272,7 @@ def generate_concept_image(
     width: int = 768,
     height: int = 768,
     quantize: int = 4,
-    timeout_sec: int = 300,
+    timeout_sec: int = 900,
 ) -> dict[str, Any]:
     """Generate a clean studio concept reference image locally using Apple MLX FLUX (mflux)."""
     py = env_python(cfg.media.gen3d_env)
@@ -311,7 +311,7 @@ def generate_mesh_from_image(
     textured: bool = True,
     steps: int = 30,
     seed: int = 42,
-    timeout_sec: int = 900,
+    timeout_sec: int = 1800,
 ) -> dict[str, Any]:
     """Generate a textured 3D GLB mesh from a single concept image using local Hunyuan3D-2.1-mlx."""
     py = env_python(cfg.media.gen3d_env)
