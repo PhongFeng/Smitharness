@@ -217,6 +217,21 @@ def test_image_frame_diff_helper(tmp_path: Path) -> None:
     assert image_mean_abs_diff(img1, img2) == 100.0
 
 
+def test_sanitized_env_strips_secrets_and_propagates_system_proxy(monkeypatch: Any) -> None:
+    import urllib.request
+    from smitharness.subagents.base import sanitized_env
+
+    monkeypatch.setenv("SMITHARNESS_NODE_TOKEN", "super-secret")
+    for k in ("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy", "NO_PROXY", "no_proxy"):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setattr(urllib.request, "getproxies", lambda: {"http": "http://127.0.0.1:1082", "https": "http://127.0.0.1:1082"})
+
+    env = sanitized_env()
+    assert "SMITHARNESS_NODE_TOKEN" not in env
+    assert env["HTTPS_PROXY"] == "http://127.0.0.1:1082"
+    assert "localhost" in env["NO_PROXY"] and "127.0.0.1" in env["NO_PROXY"]
+
+
 def test_wav_dsp_validator(tmp_path: Path) -> None:
     good = tmp_path / "good.wav"
     _write_wav(good, amplitude=0.55)

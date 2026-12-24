@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import subprocess
+import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Protocol
@@ -71,9 +72,34 @@ class SubagentAdapter(Protocol):
     ) -> AgentRunResult: ...
 
 
+def _system_proxy_env() -> dict[str, str]:
+    """Read OS-configured HTTP/HTTPS proxies (e.g. macOS SystemConfiguration / Shadowrocket) for CLI subagents."""
+    try:
+        proxies = urllib.request.getproxies()
+    except Exception:
+        return {}
+    out: dict[str, str] = {}
+    http_p = proxies.get("http")
+    https_p = proxies.get("https") or http_p
+    if http_p:
+        out["HTTP_PROXY"] = http_p
+        out["http_proxy"] = http_p
+    if https_p:
+        out["HTTPS_PROXY"] = https_p
+        out["https_proxy"] = https_p
+    if out:
+        no_proxy = "localhost,127.0.0.1,::1,.local,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
+        out["NO_PROXY"] = no_proxy
+        out["no_proxy"] = no_proxy
+    return out
+
+
 def sanitized_env(extra: dict[str, str] | None = None) -> dict[str, str]:
-    """Strip SMITHARNESS_* secrets before spawning third-party subagent CLIs."""
+    """Strip SMITHARNESS_* secrets and propagate OS system proxies before spawning third-party subagent CLIs."""
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith("SMITHARNESS_")}
+    if not any(k in env for k in ("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy")):
+        for k, v in _system_proxy_env().items():
+            env.setdefault(k, v)
     if extra:
         env.update(extra)
     return env
