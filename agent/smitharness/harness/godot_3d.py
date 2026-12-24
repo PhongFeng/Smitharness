@@ -76,6 +76,15 @@ def _godot_verify_env() -> tuple[dict[str, str], tempfile.TemporaryDirectory[str
     if writable:
         return env, None
     tmp = tempfile.TemporaryDirectory(prefix="sh-godot-home-")
+    # Symlink host export_templates (read-only) so sandboxed web exports need zero template copying
+    host_tpls = default_data / "export_templates"
+    if host_tpls.exists():
+        dst_parent = Path(tmp.name) / "Library" / "Application Support" / "Godot"
+        dst_parent.mkdir(parents=True, exist_ok=True)
+        try:
+            (dst_parent / "export_templates").symlink_to(host_tpls)
+        except OSError:
+            pass
     env["HOME"] = tmp.name
     env["CFFIXED_USER_HOME"] = tmp.name
     env["XDG_DATA_HOME"] = tmp.name
@@ -164,19 +173,26 @@ def export_godot_web(
     index_html = web_dir / "index.html"
 
     # Ensure resources are imported before export
-    subprocess.run(
-        [godot_bin, "--headless", "--path", str(game_dir), "--import", "--quit"],
-        capture_output=True,
-        text=True,
-        timeout=180,
-    )
+    env, tmp_home = _godot_verify_env()
+    try:
+        subprocess.run(
+            [godot_bin, "--headless", "--path", str(game_dir), "--import", "--quit"],
+            capture_output=True,
+            text=True,
+            timeout=180,
+            env=env,
+        )
 
-    exp = subprocess.run(
-        [godot_bin, "--headless", "--path", str(game_dir), "--export-release", preset_name, str(index_html)],
-        capture_output=True,
-        text=True,
-        timeout=timeout_sec,
-    )
+        exp = subprocess.run(
+            [godot_bin, "--headless", "--path", str(game_dir), "--export-release", preset_name, str(index_html)],
+            capture_output=True,
+            text=True,
+            timeout=timeout_sec,
+            env=env,
+        )
+    finally:
+        if tmp_home is not None:
+            tmp_home.cleanup()
     errors = _collect_godot_errors(exp.stdout + "\n" + exp.stderr)
     if exp.returncode != 0:
         errors.append(f"Godot web export exited {exp.returncode}: {exp.stderr.strip()[:400]}")
