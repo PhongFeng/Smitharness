@@ -6,8 +6,9 @@ import type { AgentID, Discipline, LifecyclePhase, Milestone, PlannedTaskSpec, P
 const PHASES: LifecyclePhase[] = ['concept', 'prototype', 'vertical_slice', 'production', 'polish', 'live'];
 const DISCIPLINES: Discipline[] = ['product', 'tech', 'blender_3d', 'audio', 'ui', 'godot_dev', 'qa'];
 
-export function MilestoneStudioPage({ project }: { project?: Project }) {
+export function MilestoneStudioPage({ project }: { project: Project }) {
   const qc = useQueryClient();
+  const [showNewModal, setShowNewModal] = useState(false);
   const [title, setTitle] = useState('');
   const [phase, setPhase] = useState<LifecyclePhase>('prototype');
   const [goal, setGoal] = useState('');
@@ -18,9 +19,8 @@ export function MilestoneStudioPage({ project }: { project?: Project }) {
   const [streamEvents, setStreamEvents] = useState<RunEvent[]>([]);
 
   const milestones = useQuery({
-    queryKey: ['milestones', project?.id],
-    queryFn: () => api.listMilestones(project!.id),
-    enabled: !!project?.id,
+    queryKey: ['milestones', project.id],
+    queryFn: () => api.listMilestones(project.id),
     refetchInterval: 4000,
   });
 
@@ -36,9 +36,8 @@ export function MilestoneStudioPage({ project }: { project?: Project }) {
   }, [activeMs?.id, activeMs?.status]);
 
   const tasks = useQuery({
-    queryKey: ['tasks', project?.id, activeMs?.id],
-    queryFn: () => api.listTasks(project!.id, activeMs?.id || ''),
-    enabled: !!project?.id,
+    queryKey: ['tasks', project.id, activeMs?.id],
+    queryFn: () => api.listTasks(project.id, activeMs?.id || ''),
     refetchInterval: 3500,
   });
 
@@ -70,7 +69,7 @@ export function MilestoneStudioPage({ project }: { project?: Project }) {
 
   const createMs = useMutation({
     mutationFn: () =>
-      api.createMilestone(project!.id, {
+      api.createMilestone(project.id, {
         title,
         phase,
         goal,
@@ -78,144 +77,87 @@ export function MilestoneStudioPage({ project }: { project?: Project }) {
       }),
     onSuccess: (res) => {
       setSelectedMsId(res.milestone.id);
+      setShowNewModal(false);
       setTitle('');
       setGoal('');
-      qc.invalidateQueries({ queryKey: ['milestones', project?.id] });
-      qc.invalidateQueries({ queryKey: ['tasks', project?.id] });
+      qc.invalidateQueries({ queryKey: ['milestones', project.id] });
+      qc.invalidateQueries({ queryKey: ['tasks', project.id] });
     },
   });
 
   const approveMs = useMutation({
     mutationFn: () => api.approveMilestone(activeMs!.id, editablePlan),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['milestones', project?.id] });
-      qc.invalidateQueries({ queryKey: ['tasks', project?.id] });
+      qc.invalidateQueries({ queryKey: ['milestones', project.id] });
+      qc.invalidateQueries({ queryKey: ['tasks', project.id] });
     },
   });
 
   const retryTask = useMutation({
     mutationFn: api.retryTask,
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['tasks', project?.id] }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['tasks', project.id] }),
   });
-
-  if (!project) {
-    return (
-      <div className="card">
-        <p className="muted">请先在「游戏项目」页创建或选择一个游戏项目。</p>
-      </div>
-    );
-  }
 
   return (
     <div className="stack">
-      <div className="grid-2">
-        <div className="card">
-          <div className="card-head">
-            <h3>发起新里程碑规划 · {project.name}</h3>
-            <span className="pill ok">Observe → Plan</span>
+      <div className="card">
+        <div className="card-head">
+          <div>
+            <h3>里程碑规划与迭代</h3>
+            <p className="muted">按概念、原型、垂直切片、量产与打磨持续推进，每次里程碑自动产出可试玩构建。</p>
           </div>
-          <form
-            className="stack"
-            onSubmit={(e) => {
-              e.preventDefault();
-              createMs.mutate();
-            }}
-          >
-            <div className="grid-2">
-              <label>
-                里程碑名称
-                <input
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
-                  placeholder="M1: 核心玩法原型"
-                  required
-                />
-              </label>
-              <label>
-                游戏研发阶段
-                <select value={phase} onChange={(e) => setPhase(e.target.value as LifecyclePhase)}>
-                  {PHASES.map((p) => (
-                    <option key={p} value={p}>
-                      {p}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
-            <label>
-              规划驱动 Agent CLI
-              <select value={plannerAgent} onChange={(e) => setPlannerAgent(e.target.value as AgentID)}>
-                <option value="codex">codex</option>
-                <option value="qoder-cn">qoder-cn</option>
-              </select>
-            </label>
-            <label>
-              制作人目标与验收要求（描述玩法、3D 资源、音效、UI 与验证标准）
-              <textarea
-                rows={4}
-                value={goal}
-                onChange={(e) => setGoal(e.target.value)}
-                placeholder="描述本里程碑的玩法机制、美术模型/动画、音效、UI 与可玩性验收标准..."
-                required
-              />
-            </label>
-            {createMs.error && <div className="error-banner">{(createMs.error as Error).message}</div>}
-            <button className="btn primary" type="submit" disabled={createMs.isPending}>
-              {createMs.isPending ? '派发规划中...' : '让 Smitharness 观察仓库并生成里程碑计划'}
-            </button>
-          </form>
+          <button className="btn primary" onClick={() => setShowNewModal(true)}>
+            + 发起新里程碑
+          </button>
         </div>
 
-        <div className="card">
-          <div className="card-head">
-            <h3>里程碑列表</h3>
-            <span className="muted">{milestones.data?.length || 0} 个里程碑</span>
-          </div>
-          <div className="stack">
-            {milestones.data?.map((m) => (
+        {milestones.data?.length ? (
+          <div className="row" style={{ gap: 10 }}>
+            {milestones.data.map((m) => (
               <div
                 key={m.id}
                 className="card"
                 style={{
-                  padding: 13,
+                  padding: '10px 14px',
                   cursor: 'pointer',
                   background: '#0a111f',
                   borderColor: activeMs?.id === m.id ? 'var(--mint)' : undefined,
+                  minWidth: 230,
+                  flex: '1 1 240px',
                 }}
                 onClick={() => setSelectedMsId(m.id)}
               >
                 <div className="row" style={{ justifyContent: 'space-between' }}>
                   <strong>{m.title}</strong>
-                  <div className="row">
-                    <span className="pill info">{m.phase}</span>
-                    <span
-                      className={`pill ${
-                        m.status === 'completed' || m.status === 'ready_for_review'
-                          ? 'ok'
-                          : m.status === 'awaiting_approval'
-                            ? 'warn'
-                            : 'info'
-                      }`}
-                    >
-                      {m.status}
-                    </span>
-                  </div>
+                  <span
+                    className={`pill ${
+                      m.status === 'completed' || m.status === 'ready_for_review'
+                        ? 'ok'
+                        : m.status === 'awaiting_approval'
+                          ? 'warn'
+                          : 'info'
+                    }`}
+                  >
+                    {m.status}
+                  </span>
                 </div>
-                <p className="muted" style={{ marginTop: 4 }}>
-                  {m.goal}
+                <p className="muted" style={{ marginTop: 4, fontSize: 12.5 }}>
+                  {m.phase} · {m.goal.slice(0, 72)}
+                  {m.goal.length > 72 ? '...' : ''}
                 </p>
               </div>
             ))}
-            {!milestones.data?.length && <p className="muted">尚未创建里程碑，请在左侧提出研发目标。</p>}
           </div>
-        </div>
+        ) : (
+          <p className="muted">本项目尚未创建里程碑，点击右上角「+ 发起新里程碑」开始第一次迭代规划。</p>
+        )}
       </div>
 
       {activeMs && activeMs.status === 'awaiting_approval' && (
         <div className="card" style={{ borderColor: 'var(--amber)' }}>
           <div className="card-head">
             <div>
-              <h3>审核 Smitharness 里程碑草案 · {activeMs.title}</h3>
+              <h3>审核里程碑草案 · {activeMs.title}</h3>
               <p className="muted">
                 {activeMs.plan_draft?.summary || '可修改任务说明、学科或切换执行 Agent 后批准执行（系统会自动追加末尾构建导出与 Scorecard 校验任务）。'}
               </p>
@@ -298,7 +240,7 @@ export function MilestoneStudioPage({ project }: { project?: Project }) {
         <div className="card">
           <div className="card-head">
             <h3>任务队列与合并状态</h3>
-            <span className="muted">通过 Harness 门禁后自动合入 main 并推送 GitHub</span>
+            <span className="muted">通过 Harness 门禁后自动合入 main 并推送远程</span>
           </div>
           <table>
             <thead>
@@ -382,6 +324,79 @@ export function MilestoneStudioPage({ project }: { project?: Project }) {
           </div>
         </div>
       </div>
+
+      {showNewModal && (
+        <div className="modal-backdrop" onClick={() => !createMs.isPending && setShowNewModal(false)}>
+          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+            <div className="card-head">
+              <div>
+                <h3>发起新里程碑 · {project.name}</h3>
+                <p className="muted">提交目标后，Smitharness 会先观察当前仓库与记忆，生成待审批的任务草案。</p>
+              </div>
+              <button className="btn ghost" onClick={() => setShowNewModal(false)} disabled={createMs.isPending}>
+                ✕
+              </button>
+            </div>
+
+            <form
+              className="stack"
+              onSubmit={(e) => {
+                e.preventDefault();
+                createMs.mutate();
+              }}
+            >
+              <div className="grid-2">
+                <label>
+                  里程碑名称
+                  <input
+                    value={title}
+                    onChange={(e) => setTitle(e.target.value)}
+                    placeholder="M1: 核心玩法原型"
+                    autoFocus
+                    required
+                  />
+                </label>
+                <label>
+                  研发阶段
+                  <select value={phase} onChange={(e) => setPhase(e.target.value as LifecyclePhase)}>
+                    {PHASES.map((p) => (
+                      <option key={p} value={p}>
+                        {p}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+              <label>
+                规划驱动 Agent CLI
+                <select value={plannerAgent} onChange={(e) => setPlannerAgent(e.target.value as AgentID)}>
+                  <option value="codex">codex</option>
+                  <option value="qoder-cn">qoder-cn</option>
+                </select>
+              </label>
+              <label>
+                制作人目标与验收要求
+                <textarea
+                  rows={5}
+                  value={goal}
+                  onChange={(e) => setGoal(e.target.value)}
+                  placeholder="描述本里程碑的玩法机制、美术模型/动画、音效、UI 与可玩性验收标准..."
+                  required
+                />
+              </label>
+              {createMs.error && <div className="error-banner">{(createMs.error as Error).message}</div>}
+              <div className="row" style={{ justifyContent: 'flex-end' }}>
+                <button type="button" className="btn" onClick={() => setShowNewModal(false)} disabled={createMs.isPending}>
+                  取消
+                </button>
+                <button className="btn primary" type="submit" disabled={createMs.isPending}>
+                  {createMs.isPending ? '派发规划中...' : '生成里程碑草案'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

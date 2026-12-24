@@ -1,19 +1,29 @@
+import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api/client';
 import type { Project } from '../api/types';
 
-export function EvolutionPage({ project }: { project?: Project }) {
+export function EvolutionPage({
+  projects,
+  onOpenProjectMemory,
+}: {
+  projects: Project[];
+  onOpenProjectMemory: (projectId: string) => void;
+}) {
   const qc = useQueryClient();
+  const [filterProjectId, setFilterProjectId] = useState('');
+
+  const projectNameById = new Map(projects.map((p) => [p.id, p.name]));
 
   const lessons = useQuery({
-    queryKey: ['lessons', project?.id],
-    queryFn: () => api.listLessons(project?.id || ''),
+    queryKey: ['lessons', filterProjectId],
+    queryFn: () => api.listLessons(filterProjectId),
     refetchInterval: 10000,
   });
 
   const proposals = useQuery({
-    queryKey: ['proposals', project?.id],
-    queryFn: () => api.listProposals(project?.id || ''),
+    queryKey: ['proposals', filterProjectId],
+    queryFn: () => api.listProposals(filterProjectId),
     refetchInterval: 10000,
   });
 
@@ -31,10 +41,34 @@ export function EvolutionPage({ project }: { project?: Project }) {
 
   return (
     <div className="stack">
+      <div className="page-header">
+        <div>
+          <h1>进化与评测</h1>
+          <p>跨所有游戏项目汇总协作 Agent 分学科基准、全局技能优化提案与经验库。</p>
+        </div>
+        <div className="row">
+          <label style={{ gridAutoFlow: 'column', alignItems: 'center', gap: 8 }}>
+            <span>按游戏筛选：</span>
+            <select
+              style={{ width: 'auto', minWidth: 180 }}
+              value={filterProjectId}
+              onChange={(e) => setFilterProjectId(e.target.value)}
+            >
+              <option value="">全部游戏（全平台）</option>
+              {projects.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+      </div>
+
       <div className="card">
         <div className="card-head">
-          <h3>协作 Agent 分学科基准评估</h3>
-          <span className="muted">基于真实运行轨迹自动累计通过率与平均耗时</span>
+          <h3>协作 Agent 分学科基准评估（全平台汇总）</h3>
+          <span className="muted">跨所有游戏项目的真实运行轨迹累计通过率与平均耗时</span>
         </div>
         {benchmarks.data?.length ? (
           <table>
@@ -71,7 +105,7 @@ export function EvolutionPage({ project }: { project?: Project }) {
       <div className="card">
         <div className="card-head">
           <h3>技能优化提案与版本回滚（SKILL.md Evolution）</h3>
-          <span className="muted">经制作人批准后在下次迭代自动合入游戏仓 .smitharness/skills/</span>
+          <span className="muted">{proposals.data?.length || 0} 条提案</span>
         </div>
         <div className="stack">
           {proposals.data?.map((p) => (
@@ -82,6 +116,15 @@ export function EvolutionPage({ project }: { project?: Project }) {
                   <span className="pill info mono">
                     v{p.from_version} → v{p.to_version}
                   </span>
+                  {p.project_id && (
+                    <button
+                      className="pill"
+                      style={{ cursor: 'pointer', background: 'transparent' }}
+                      onClick={() => onOpenProjectMemory(p.project_id!)}
+                    >
+                      来源: {projectNameById.get(p.project_id) || p.project_id}
+                    </button>
+                  )}
                   <span
                     className={`pill ${
                       p.status === 'approved' ? 'ok' : p.status === 'pending' ? 'warn' : 'err'
@@ -123,19 +166,20 @@ export function EvolutionPage({ project }: { project?: Project }) {
               </pre>
             </div>
           ))}
-          {!proposals.data?.length && <p className="muted">暂无待审核的技能优化提案。</p>}
+          {!proposals.data?.length && <p className="muted">暂无技能优化提案。</p>}
         </div>
       </div>
 
       <div className="card">
         <div className="card-head">
-          <h3>项目经验沉淀（.smitharness/lessons.jsonl）</h3>
+          <h3>跨项目经验库（lessons.jsonl）</h3>
           <span className="muted">{lessons.data?.length || 0} 条经验</span>
         </div>
         {lessons.data?.length ? (
           <table>
             <thead>
               <tr>
+                <th>所属游戏</th>
                 <th>学科 / Agent</th>
                 <th>现象</th>
                 <th>根因与解法</th>
@@ -145,6 +189,15 @@ export function EvolutionPage({ project }: { project?: Project }) {
             <tbody>
               {lessons.data.map((l) => (
                 <tr key={l.id}>
+                  <td>
+                    <button
+                      className="btn ghost"
+                      style={{ padding: '2px 6px' }}
+                      onClick={() => onOpenProjectMemory(l.project_id)}
+                    >
+                      {projectNameById.get(l.project_id) || l.project_id}
+                    </button>
+                  </td>
                   <td>
                     <span className="pill">{l.discipline}</span> <span className="pill info">{l.agent}</span>
                   </td>
