@@ -210,13 +210,24 @@ for poly in obj.data.polygons:
 # Downscale oversized packed PBR textures for crisp WebGL 2.0 bundle budgets
 if max_tex_size > 0:
     for img in bpy.data.images:
-        w, h = img.size[0], img.size[1]
-        if w > max_tex_size or h > max_tex_size:
-            scale = float(max_tex_size) / float(max(w, h))
-            nw = max(64, int(round(w * scale)))
-            nh = max(64, int(round(h * scale)))
-            img.scale(nw, nh)
-            img.pack()
+        try:
+            w, h = img.size[0], img.size[1]
+            if w > max_tex_size or h > max_tex_size:
+                scale = float(max_tex_size) / float(max(w, h))
+                nw = max(64, int(round(w * scale)))
+                nh = max(64, int(round(h * scale)))
+                img.scale(nw, nh)
+                img.pack()
+        except Exception:
+            pass
+
+# Sync viewport diffuse_color from Principled BSDF Base Color so untextured Workbench renders stay colorful
+for mat in obj.data.materials:
+    if mat is None or mat.node_tree is None:
+        continue
+    bsdf = next((n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED"), None)
+    if bsdf and not bsdf.inputs["Base Color"].is_linked:
+        mat.diffuse_color = tuple(bsdf.inputs["Base Color"].default_value)
 
 # Ensure every material has Principled BSDF; never clobber existing image textures!
 if not obj.data.materials:
@@ -254,7 +265,8 @@ bpy.ops.export_scene.gltf(
     export_yup=True,
     export_apply=True,
     export_materials="EXPORT",
-    export_image_format="AUTO",
+    export_image_format="JPEG" if max_tex_size > 0 else "AUTO",
+    export_image_quality=85,
     export_texcoords=True,
     export_normals=True,
 )

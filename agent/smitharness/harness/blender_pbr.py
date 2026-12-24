@@ -167,7 +167,18 @@ radius = max((max_v - min_v).length * 0.5, 0.25)
 scene = bpy.context.scene
 scene.render.engine = 'BLENDER_WORKBENCH'
 scene.display.shading.light = 'STUDIO'
-scene.display.shading.color_type = 'MATERIAL'
+scene.display.shading.color_type = 'TEXTURE'
+for _mat in bpy.data.materials:
+    if _mat and _mat.node_tree:
+        _bsdf = next((n for n in _mat.node_tree.nodes if n.type == 'BSDF_PRINCIPLED'), None)
+        if _bsdf:
+            _bc = _bsdf.inputs.get('Base Color')
+            if _bc and _bc.is_linked:
+                _src = _bc.links[0].from_node
+                if _src.type == 'TEX_IMAGE':
+                    _mat.node_tree.nodes.active = _src
+            elif _bc:
+                _mat.diffuse_color = tuple(_bc.default_value)
 scene.render.resolution_x = 512
 scene.render.resolution_y = 512
 scene.render.film_transparent = False
@@ -284,7 +295,18 @@ if not meshes or not actions:
 scene = bpy.context.scene
 scene.render.engine = 'BLENDER_WORKBENCH'
 scene.display.shading.light = 'STUDIO'
-scene.display.shading.color_type = 'MATERIAL'
+scene.display.shading.color_type = 'TEXTURE'
+for _mat in bpy.data.materials:
+    if _mat and _mat.node_tree:
+        _bsdf = next((n for n in _mat.node_tree.nodes if n.type == 'BSDF_PRINCIPLED'), None)
+        if _bsdf:
+            _bc = _bsdf.inputs.get('Base Color')
+            if _bc and _bc.is_linked:
+                _src = _bc.links[0].from_node
+                if _src.type == 'TEX_IMAGE':
+                    _mat.node_tree.nodes.active = _src
+            elif _bc:
+                _mat.diffuse_color = tuple(_bc.default_value)
 scene.render.resolution_x = 256
 scene.render.resolution_y = 256
 scene.render.film_transparent = False
