@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
+import tempfile
 import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -58,6 +60,29 @@ def _collect_godot_errors(output: str) -> list[str]:
     return errs[:25]
 
 
+def _godot_verify_env() -> tuple[dict[str, str], tempfile.TemporaryDirectory[str] | None]:
+    """Use an isolated writable HOME for Godot headless verify when running inside sandboxed CLIs."""
+    env = dict(os.environ)
+    default_data = Path.home() / "Library" / "Application Support" / "Godot"
+    writable = False
+    try:
+        default_data.mkdir(parents=True, exist_ok=True)
+        probe = default_data / ".smitharness_write_probe"
+        probe.write_text("ok", encoding="utf-8")
+        probe.unlink(missing_ok=True)
+        writable = True
+    except OSError:
+        writable = False
+    if writable:
+        return env, None
+    tmp = tempfile.TemporaryDirectory(prefix="sh-godot-home-")
+    env["HOME"] = tmp.name
+    env["CFFIXED_USER_HOME"] = tmp.name
+    env["XDG_DATA_HOME"] = tmp.name
+    env["XDG_CONFIG_HOME"] = tmp.name
+    return env, tmp
+
+
 def verify_godot_project(godot_bin: str, repo_dir: Path, timeout_sec: int = 180) -> GodotVerifyResult:
     game_dir = repo_dir / "game"
     if not (game_dir / "project.godot").exists():
@@ -66,46 +91,53 @@ def verify_godot_project(godot_bin: str, repo_dir: Path, timeout_sec: int = 180)
         return GodotVerifyResult(passed=False, import_ok=False, tests_ok=False, errors=[f"Godot binary not found: {godot_bin}"])
 
     errors: list[str] = []
-    # 1. Headless asset/resource import check
-    imp = subprocess.run(
-        [godot_bin, "--headless", "--path", str(game_dir), "--import", "--quit"],
-        capture_output=True,
-        text=True,
-        timeout=timeout_sec,
-    )
-    imp_errs = _collect_godot_errors(imp.stdout + "\n" + imp.stderr)
-    import_ok = imp.returncode == 0 and len(imp_errs) == 0
-    errors.extend(imp_errs)
-
-    # 2. Run game/tests/test_runner.tscn (loads autoloads) or fallback to run_tests.gd
-    tests_ok = True
-    test_details: dict[str, Any] = {}
-    test_scene = game_dir / "tests" / "test_runner.tscn"
-    test_script = game_dir / "tests" / "run_tests.gd"
-    cmd: list[str] | None = None
-    if test_scene.exists():
-        cmd = [godot_bin, "--headless", "--path", str(game_dir), "res://tests/test_runner.tscn"]
-    elif test_script.exists():
-        cmd = [godot_bin, "--headless", "--path", str(game_dir), "--script", "res://tests/run_tests.gd"]
-
-    if cmd is not None:
-        tst = subprocess.run(
-            cmd,
+    env, tmp_home = _godot_verify_env()
+    try:
+        # 1. Headless asset/resource import check
+        imp = subprocess.run(
+            [godot_bin, "--headless", "--path", str(game_dir), "--import", "--quit"],
             capture_output=True,
             text=True,
             timeout=timeout_sec,
+            env=env,
         )
-        tst_errs = _collect_godot_errors(tst.stdout + "\n" + tst.stderr)
-        errors.extend(tst_errs)
-        for line in tst.stdout.splitlines():
-            if line.startswith("SMITHARNESS_TESTS_JSON:"):
-                try:
-                    test_details = json.loads(line.split("SMITHARNESS_TESTS_JSON:", 1)[1].strip())
-                except json.JSONDecodeError:
-                    pass
-        tests_ok = tst.returncode == 0 and len(tst_errs) == 0 and bool(test_details.get("passed", True))
-        if tst.returncode != 0 and not tst_errs:
-            errors.append(f"Godot test runner exited {tst.returncode}")
+        imp_errs = _collect_godot_errors(imp.stdout + "\n" + imp.stderr)
+        import_ok = imp.returncode == 0 and len(imp_errs) == 0
+        errors.extend(imp_errs)
+
+        # 2. Run game/tests/test_runner.tscn (loads autoloads) or fallback to run_tests.gd
+        tests_ok = True
+        test_details: dict[str, Any] = {}
+        test_scene = game_dir / "tests" / "test_runner.tscn"
+        test_script = game_dir / "tests" / "run_tests.gd"
+        cmd: list[str] | None = None
+        if test_scene.exists():
+            cmd = [godot_bin, "--headless", "--path", str(game_dir), "res://tests/test_runner.tscn"]
+        elif test_script.exists():
+            cmd = [godot_bin, "--headless", "--path", str(game_dir), "--script", "res://tests/run_tests.gd"]
+
+        if cmd is not None:
+            tst = subprocess.run(
+                cmd,
+                capture_output=True,
+                text=True,
+                timeout=timeout_sec,
+                env=env,
+            )
+            tst_errs = _collect_godot_errors(tst.stdout + "\n" + tst.stderr)
+            errors.extend(tst_errs)
+            for line in tst.stdout.splitlines():
+                if line.startswith("SMITHARNESS_TESTS_JSON:"):
+                    try:
+                        test_details = json.loads(line.split("SMITHARNESS_TESTS_JSON:", 1)[1].strip())
+                    except json.JSONDecodeError:
+                        pass
+            tests_ok = tst.returncode == 0 and len(tst_errs) == 0 and bool(test_details.get("passed", True))
+            if tst.returncode != 0 and not tst_errs:
+                errors.append(f"Godot test runner exited {tst.returncode}")
+    finally:
+        if tmp_home is not None:
+            tmp_home.cleanup()
 
     return GodotVerifyResult(
         passed=import_ok and tests_ok and len(errors) == 0,
