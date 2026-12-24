@@ -146,10 +146,11 @@ class CodexAdapter:
 
         messages: list[str] = []
         errors: list[str] = []
+        fatal_error = False
         tool_calls = 0
 
         def _parse(line: str) -> None:
-            nonlocal tool_calls
+            nonlocal tool_calls, fatal_error
             try:
                 data: dict[str, Any] = json.loads(line)
             except json.JSONDecodeError:
@@ -157,10 +158,15 @@ class CodexAdapter:
             typ = data.get("type")
             if typ == "error":
                 msg = str(data.get("message") or "")
-                errors.append(msg)
-                if emit:
-                    emit("error", msg)
+                if msg.startswith("Reconnecting"):
+                    if emit:
+                        emit("diagnostic", msg)
+                else:
+                    errors.append(msg)
+                    if emit:
+                        emit("error", msg)
             elif typ == "turn.failed":
+                fatal_error = True
                 msg = str((data.get("error") or {}).get("message") or "turn failed")
                 errors.append(msg)
                 if emit:
@@ -197,7 +203,7 @@ class CodexAdapter:
         )
         duration_ms = int((time.monotonic() - t0) * 1000)
         final_text = messages[-1] if messages else ""
-        if rc == 0 and errors:
+        if rc == 0 and (fatal_error or (errors and not final_text)):
             rc = 1
         return AgentRunResult(
             exit_code=rc,
