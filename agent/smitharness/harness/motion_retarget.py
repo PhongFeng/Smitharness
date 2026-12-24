@@ -94,7 +94,7 @@ bpy.ops.import_anim.bvh(
     filepath=bvh_path,
     axis_forward="-Z",
     axis_up="Y",
-    use_fps_scale=True,
+    use_fps_scale=False,
     update_scene_fps=False,
     update_scene_duration=False,
 )
@@ -104,10 +104,31 @@ if src_arm is None or src_arm.animation_data is None or src_arm.animation_data.a
 
 src_action = src_arm.animation_data.action
 f0, f1 = src_action.frame_range
-f_start = int(start_frame) if start_frame is not None else int(round(f0))
-f_end = int(end_frame) if end_frame is not None else int(round(f1))
-if f_end <= f_start:
-    f_end = f_start + 30
+f0_i, f1_i = int(round(f0)), int(round(f1))
+f_start = max(f0_i, int(start_frame)) if start_frame is not None else f0_i
+f_end = min(f1_i, int(end_frame)) if end_frame is not None else f1_i
+if f_end <= f_start + 2:
+    f_start, f_end = f0_i, max(f0_i + 2, f1_i)
+
+# Read native BVH Frame Time so high-FPS mocap (e.g. 120fps CMU) resamples cleanly to 30fps
+bvh_fps = 30.0
+try:
+    with open(bvh_path, "r", encoding="utf-8", errors="ignore") as bf:
+        for _ in range(400):
+            line = bf.readline()
+            if not line:
+                break
+            if line.strip().lower().startswith("frame time:"):
+                ft = float(line.split(":", 1)[1].strip())
+                if ft > 1e-5:
+                    bvh_fps = 1.0 / ft
+                break
+except Exception:
+    pass
+frame_stride = max(1, int(round(bvh_fps / 30.0)))
+sample_frames = list(range(f_start, f_end + 1, frame_stride))
+if len(sample_frames) < 8:
+    sample_frames = list(range(f_start, f_end + 1))
 
 def canonical_of(name: str):
     key = name.strip().lower().replace(".", "_").replace(" ", "_")
@@ -128,14 +149,37 @@ for pb in target_arm.pose.bones:
     if c and c not in tgt_by_canon:
         tgt_by_canon[c] = pb.name
 
-bone_pairs = [(tgt_by_canon[c], src_by_canon[c], c) for c in tgt_by_canon if c in src_by_canon]
+def bone_depth(arm_obj, b_name: str) -> int:
+    d = 0
+    b = arm_obj.data.bones.get(b_name)
+    while b is not None and b.parent is not None:
+        d += 1
+        b = b.parent
+    return d
+
+# Sort strictly top-down (parent before child) so hierarchical world orientations propagate accurately
+bone_pairs = sorted(
+    [(tgt_by_canon[c], src_by_canon[c], c) for c in tgt_by_canon if c in src_by_canon],
+    key=lambda x: bone_depth(target_arm, x[0]),
+)
 if len(bone_pairs) < 4:
     raise RuntimeError(f"Too few matched humanoid bones ({len(bone_pairs)}): src={list(src_by_canon.keys())}, tgt={list(tgt_by_canon.keys())}")
 
-# Record rest world orientations of both skeletons
+# Record rest world orientations and compute automatic T-pose/A-pose rest-direction alignment per bone
 scene = bpy.context.scene
 src_rest = {b.name: (src_arm.matrix_world.to_3x3() @ b.matrix_local.to_3x3()).to_quaternion() for b in src_arm.data.bones}
 tgt_rest = {b.name: (target_arm.matrix_world.to_3x3() @ b.matrix_local.to_3x3()).to_quaternion() for b in target_arm.data.bones}
+
+align_rest_q = {}
+for t_name, s_name, canon in bone_pairs:
+    t_b = target_arm.data.bones[t_name]
+    s_b = src_arm.data.bones[s_name]
+    t_dir = (target_arm.matrix_world @ t_b.tail_local) - (target_arm.matrix_world @ t_b.head_local)
+    s_dir = (src_arm.matrix_world @ s_b.tail_local) - (src_arm.matrix_world @ s_b.head_local)
+    if canon in ("Hips", "Spine", "Chest", "Neck", "Head") or t_dir.length < 1e-4 or s_dir.length < 1e-4:
+        align_rest_q[t_name] = Quaternion((1.0, 0.0, 0.0, 0.0))
+    else:
+        align_rest_q[t_name] = t_dir.normalized().rotation_difference(s_dir.normalized())
 
 # Ensure target animation data & create/replace target action
 if target_arm.animation_data is None:
@@ -164,42 +208,63 @@ if hasattr(new_act, "slots") and hasattr(target_arm.animation_data, "action_slot
 for pb in target_arm.pose.bones:
     pb.rotation_mode = "QUATERNION"
 
-# Capture initial hips reference for in-place Z bounce preservation
-scene.frame_set(f_start)
+# Capture initial hips reference for in-place Z bounce & optional heading normalization
+scene.frame_set(sample_frames[0])
 bpy.context.view_layer.update()
 hips_pair = next(((t, s) for t, s, c in bone_pairs if c == "Hips"), None)
 hips_init_world = (src_arm.matrix_world @ src_arm.pose.bones[hips_pair[1]].matrix.translation) if hips_pair else Vector((0, 0, 0))
-src_hips_len = max(src_arm.data.bones[hips_pair[1]].head_local.length, 0.5) if hips_pair else 1.0
-tgt_hips_len = max(target_arm.data.bones[hips_pair[0]].head_local.length, 0.5) if hips_pair else 1.0
-height_ratio = min(2.0, max(0.2, tgt_hips_len / src_hips_len))
+src_hips_len = max((src_arm.matrix_world @ src_arm.data.bones[hips_pair[1]].head_local).z, 0.4) if hips_pair else 1.0
+tgt_hips_len = max((target_arm.matrix_world @ target_arm.data.bones[hips_pair[0]].head_local).z, 0.4) if hips_pair else 1.0
+height_ratio = min(2.0, max(0.02, tgt_hips_len / src_hips_len))
 
-# Sample frames & compute local quaternion rotations for each matched bone
-n_frames = f_end - f_start + 1
+# If source actor walks/runs at an arbitrary yaw heading in studio space, remove the mean Z-yaw offset
+heading_corr = Quaternion((1.0, 0.0, 0.0, 0.0))
+if hips_pair and in_place and len(sample_frames) > 2:
+    scene.frame_set(sample_frames[0])
+    bpy.context.view_layer.update()
+    p0 = src_arm.matrix_world @ src_arm.pose.bones[hips_pair[1]].matrix.translation
+    scene.frame_set(sample_frames[-1])
+    bpy.context.view_layer.update()
+    p1 = src_arm.matrix_world @ src_arm.pose.bones[hips_pair[1]].matrix.translation
+    disp = Vector((p1.x - p0.x, p1.y - p0.y, 0.0))
+    if disp.length > 0.25:
+        # Target forward in Blender is -Y (glTF +Z)
+        fwd_target = Vector((0.0, -1.0, 0.0))
+        heading_corr = disp.normalized().rotation_difference(fwd_target)
+
+# Sample frames & compute exact top-down hierarchical local quaternion rotations
+n_frames = len(sample_frames)
 sampled_rot = {t: [] for t, _, _ in bone_pairs}
 sampled_hips_z = []
 
-for i in range(n_frames):
-    scene.frame_set(f_start + i)
+for sf in sample_frames:
+    scene.frame_set(sf)
     bpy.context.view_layer.update()
     if hips_pair:
         hw = src_arm.matrix_world @ src_arm.pose.bones[hips_pair[1]].matrix.translation
-        sampled_hips_z.append((hw.z - hips_init_world.z) * height_ratio)
-    for t_name, s_name, _ in bone_pairs:
+        dz = (hw.z - hips_init_world.z) * height_ratio
+        sampled_hips_z.append(max(-0.25, min(0.25, dz)))
+
+    cur_tgt_world = dict(tgt_rest)
+    for t_name, s_name, canon in bone_pairs:
         s_pb = src_arm.pose.bones[s_name]
         s_world_q = (src_arm.matrix_world.to_3x3() @ s_pb.matrix.to_3x3()).to_quaternion()
-        # World delta from source rest pose
-        delta_world = s_world_q @ src_rest[s_name].inverted()
-        desired_tgt_world = delta_world @ tgt_rest[t_name]
+        delta_world = heading_corr @ (s_world_q @ src_rest[s_name].inverted())
+        desired_tgt_world = delta_world @ align_rest_q[t_name] @ tgt_rest[t_name]
+        cur_tgt_world[t_name] = desired_tgt_world
 
         t_pb = target_arm.pose.bones[t_name]
         if t_pb.parent is not None:
-            parent_world_q = (target_arm.matrix_world.to_3x3() @ t_pb.parent.matrix.to_3x3()).to_quaternion()
+            parent_world_q = cur_tgt_world.get(t_pb.parent.name, tgt_rest[t_pb.parent.name])
             parent_rest_q = tgt_rest[t_pb.parent.name]
             local_rest_q = parent_rest_q.inverted() @ tgt_rest[t_name]
             desired_local = (parent_world_q @ local_rest_q).inverted() @ desired_tgt_world
         else:
             desired_local = tgt_rest[t_name].inverted() @ desired_tgt_world
         desired_local.normalize()
+        # Keep hemisphere consistent across frames for clean slerp/interpolation
+        if sampled_rot[t_name] and sampled_rot[t_name][-1].dot(desired_local) < 0.0:
+            desired_local = -desired_local
         sampled_rot[t_name].append(desired_local)
 
 # Optional seamless loop blend across last 6 frames into frame 0
@@ -219,7 +284,9 @@ if blend_len > 0:
             w = float(k + 1) / float(blend_len)
             sampled_hips_z[idx] = sampled_hips_z[idx] * (1.0 - w) + z0 * w
 
-# Write clean keyframes starting at frame 1
+# Write clean keyframes starting at frame 1 (30 fps)
+scene.render.fps = 30
+hips_inv_rot = tgt_rest[hips_pair[0]].inverted() if hips_pair else Quaternion((1, 0, 0, 0))
 for i in range(n_frames):
     out_f = 1 + i
     for t_name, _, canon in bone_pairs:
@@ -227,7 +294,8 @@ for i in range(n_frames):
         pb.rotation_quaternion = sampled_rot[t_name][i]
         pb.keyframe_insert(data_path="rotation_quaternion", frame=out_f)
         if canon == "Hips" and in_place and sampled_hips_z:
-            pb.location = Vector((0.0, sampled_hips_z[i], 0.0))
+            local_off = hips_inv_rot @ Vector((0.0, 0.0, sampled_hips_z[i]))
+            pb.location = local_off
             pb.keyframe_insert(data_path="location", frame=out_f)
 
 # Push new action onto its own NLA track (and remove temporary BVH armature & action)

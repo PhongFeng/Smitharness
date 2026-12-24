@@ -192,14 +192,14 @@ def _gen_swim_freestyle(n: int = 48) -> list[tuple[tuple[float, float, float], d
         l_sh, l_arm, l_fa = arm_kin(p, 1.0)
         r_sh, r_arm, r_fa = arm_kin(p + math.pi, -1.0)
 
-        # 6-beat flutter kick (3 cycles per arm revolution)
+        # 6-beat streamlined flutter kick (tight hip whip, slight supple knee flex)
         k = 3.0 * p
-        l_hip_x = 18.0 * math.sin(k)
-        r_hip_x = -18.0 * math.sin(k)
-        l_knee_x = max(0.0, 22.0 * math.sin(k - 0.7) + 12.0)
-        r_knee_x = max(0.0, -22.0 * math.sin(k - 0.7) + 12.0)
-        l_ankle_x = 26.0 + 10.0 * math.sin(k - 1.3)
-        r_ankle_x = 26.0 - 10.0 * math.sin(k - 1.3)
+        l_hip_x = 13.0 * math.sin(k)
+        r_hip_x = -13.0 * math.sin(k)
+        l_knee_x = max(2.0, 11.0 * math.sin(k - 0.6) + 9.0)
+        r_knee_x = max(2.0, -11.0 * math.sin(k - 0.6) + 9.0)
+        l_ankle_x = 32.0 + 8.0 * math.sin(k - 1.2)
+        r_ankle_x = 32.0 - 8.0 * math.sin(k - 1.2)
 
         # Head turns gently to breathe on right-side roll peak
         breath_yaw = 32.0 * max(0.0, math.sin(p)) ** 2
@@ -393,7 +393,7 @@ _CMU_CLIPS = [
     {
         "id": "cmu_run_sprint",
         "title": "CMU Optical Mocap Fast Run / Sprint (09_01)",
-        "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/master/data/09/09_01.bvh",
+        "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/master/data/009/09_01.bvh",
         "file": "cmu/09_01_sprint.bvh",
         "tags": ["run", "sprint", "locomotion", "cmu", "mocap", "triathlon"],
         "description": "Real optical motion capture of athletic fast sprinting (CMU subject 09).",
@@ -403,7 +403,7 @@ _CMU_CLIPS = [
     {
         "id": "cmu_jog_steady",
         "title": "CMU Optical Mocap Steady Run / Jog (02_03)",
-        "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/master/data/02/02_03.bvh",
+        "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/master/data/002/02_03.bvh",
         "file": "cmu/02_03_jog.bvh",
         "tags": ["run", "jog", "locomotion", "cmu", "mocap"],
         "description": "Real optical motion capture of steady rhythmic jogging (CMU subject 02).",
@@ -413,7 +413,7 @@ _CMU_CLIPS = [
     {
         "id": "cmu_walk_normal",
         "title": "CMU Optical Mocap Natural Walk (02_01)",
-        "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/master/data/02/02_01.bvh",
+        "url": "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/master/data/002/02_01.bvh",
         "file": "cmu/02_01_walk.bvh",
         "tags": ["walk", "locomotion", "cmu", "mocap"],
         "description": "Real optical motion capture of natural human walking (CMU subject 02).",
