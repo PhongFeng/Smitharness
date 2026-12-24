@@ -112,6 +112,23 @@ class MergeQueue:
                 changed_files=changed_files,
             )
 
+    def save_wip_branch(self, repo_dir: Path, wt_dir: Path, slug: str, task_id: str, run_id: str) -> str | None:
+        """Preserve dirty/unmerged worktree progress onto wip/<task_id> before cleanup on non-gate failures."""
+        with self._lock_for(slug):
+            if not wt_dir.exists():
+                return None
+            self._git(wt_dir, "add", "-A", check=False)
+            status = self._git(wt_dir, "status", "--porcelain", check=False).stdout.strip()
+            if status:
+                self._git(wt_dir, "commit", "-m", f"wip: preserve partial work from {task_id} ({run_id})", check=False)
+            head = self._git(wt_dir, "rev-parse", "HEAD", check=False).stdout.strip()
+            base = self._git(repo_dir, "rev-parse", "HEAD", check=False).stdout.strip()
+            if not head or head == base:
+                return None
+            wip_branch = f"wip/{task_id}"
+            self._git(repo_dir, "branch", "-f", wip_branch, head, check=False)
+            return f"{wip_branch}@{head[:8]}"
+
     def cleanup_worktree(self, repo_dir: Path, wt_dir: Path, slug: str, run_id: str) -> None:
         with self._lock_for(slug):
             self._git(repo_dir, "worktree", "remove", "--force", str(wt_dir), check=False)

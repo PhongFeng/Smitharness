@@ -37,9 +37,10 @@ Available disciplines: product, tech, blender_3d, audio, ui, godot_dev, qa.
 Available first-class agents: "codex", "qoder-cn".
 Rules:
 1. Keep tasks focused and ordered with clear dependencies (e.g., blender_3d & audio can run in parallel after product/tech, then godot_dev/ui integrates them).
-2. Always keep Godot 3D assets compatible with WebGL 2.0 (gl_compatibility, low-to-mid poly PBR .glb, procedural .wav audio).
-3. Do NOT create a separate Web export / Chrome browser QA / Scorecard execute task: Smitharness automatically appends a zero-LLM deterministic 'verify' task at the end of every milestone that runs Blender PBR/skinning/sync checks, Audio DSP/sync checks, Godot headless tests, WebGL export, and Chrome .smitharness/qa_script.json verification. Keep execute tasks focused on authoring docs, 3D assets, audio, code, UI, unit tests, and qa_script.json updates.
-4. Output strict JSON with schema:
+2. Always keep Godot 3D assets compatible with WebGL 2.0 (gl_compatibility, low-to-mid poly PBR .glb, local AI .ogg looping BGM & .wav Foley SFX via smitharness-media when available).
+3. Avoid parallel-migration test deadlocks: whenever two or more asset tasks break existing file contracts (e.g. replacing .wav with .ogg or changing a rigged skeleton/animations), chain the downstream godot_dev integration tasks linearly (each depending on the prior godot_dev task and all upstream breaking asset tasks) so parallel godot_dev tasks never cross-block each other at the global headless test gate.
+4. Do NOT create a separate Web export / Chrome browser QA / Scorecard execute task: Smitharness automatically appends a deterministic 'verify' task at the end of every milestone that runs Blender PBR/skinning/8-frame-sheet/sync checks, Audio DSP/spectrogram/sync checks, Godot headless tests, WebGL export, Chrome .smitharness/qa_script.json verification, and Scorecard v2 multimodal critique. Keep execute tasks focused on authoring docs, 3D assets, audio, code, UI, unit tests, and qa_script.json updates.
+5. Output strict JSON with schema:
 {
   "summary": "one-paragraph milestone strategy",
   "tasks": [
@@ -338,10 +339,16 @@ class SmitharnessAgent:
                 emit=lambda k, m: emit(k, m),
             )
             if res.exit_code != 0:
+                wip_ref = self.merge_queue.save_wip_branch(repo_dir, wt_dir, slug, task["id"], run_id)
+                if wip_ref:
+                    emit("system", f"Preserved partial worktree snapshot on recovery branch {wip_ref}")
+                err_text = "; ".join(res.errors) or f"{agent_id} exited {res.exit_code}"
+                if wip_ref:
+                    err_text = f"{err_text} (WIP preserved at {wip_ref})"
                 return {
                     "status": "failed",
                     "exit_code": res.exit_code,
-                    "summary": "; ".join(res.errors) or f"{agent_id} exited {res.exit_code}",
+                    "summary": err_text,
                     "base_sha": base_sha,
                     "metrics": {"duration_ms": res.duration_ms, "tool_calls": res.tool_calls},
                 }
