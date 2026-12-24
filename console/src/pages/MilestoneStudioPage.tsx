@@ -101,7 +101,7 @@ export function MilestoneStudioPage({ project }: { project?: Project }) {
   if (!project) {
     return (
       <div className="card">
-        <p className="muted">请先在「游戏项目」页创建或选择一款 3D 游戏。</p>
+        <p className="muted">请先在「游戏项目」页创建或选择一个游戏项目。</p>
       </div>
     );
   }
@@ -127,7 +127,7 @@ export function MilestoneStudioPage({ project }: { project?: Project }) {
                 <input
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
-                  placeholder="M1: 3D 能量晶体收集原型"
+                  placeholder="M1: 核心玩法原型"
                   required
                 />
               </label>
@@ -143,19 +143,19 @@ export function MilestoneStudioPage({ project }: { project?: Project }) {
               </label>
             </div>
             <label>
-              规划大脑默认驱动 CLI
+              规划驱动 Agent CLI
               <select value={plannerAgent} onChange={(e) => setPlannerAgent(e.target.value as AgentID)}>
-                <option value="codex">OpenAI Codex CLI</option>
-                <option value="qoder-cn">Qoder CN CLI</option>
+                <option value="codex">codex</option>
+                <option value="qoder-cn">qoder-cn</option>
               </select>
             </label>
             <label>
-              制作人目标与验收要求（支持描述 3D PBR 模型/动画、音效、UI 与核心玩法）
+              制作人目标与验收要求（描述玩法、3D 资源、音效、UI 与验证标准）
               <textarea
                 rows={4}
                 value={goal}
                 onChange={(e) => setGoal(e.target.value)}
-                placeholder="例如：用 Blender 生成发光能量晶体 3D PBR 模型和悬浮旋转动画；用 Python 代码生成拾取与胜利音效；在 Godot 3D 场景放置 5 颗晶体并接入计数 HUD 与胜利弹窗，导出可在线试玩的 Web 3D 包。"
+                placeholder="描述本里程碑的玩法机制、美术模型/动画、音效、UI 与可玩性验收标准..."
                 required
               />
             </label>
@@ -217,7 +217,7 @@ export function MilestoneStudioPage({ project }: { project?: Project }) {
             <div>
               <h3>审核 Smitharness 里程碑草案 · {activeMs.title}</h3>
               <p className="muted">
-                {activeMs.plan_draft?.summary || '可修改任务说明、学科或切换 Codex / Qoder CN 后批准执行（系统会自动追加末尾 Web 3D 导出与 Scorecard 校验任务）。'}
+                {activeMs.plan_draft?.summary || '可修改任务说明、学科或切换执行 Agent 后批准执行（系统会自动追加末尾构建导出与 Scorecard 校验任务）。'}
               </p>
             </div>
             <button

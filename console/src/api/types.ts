@@ -210,18 +210,3 @@ export interface BenchmarkRow {
   pass_rate: number;
   avg_duration_ms: number;
 }
-
-export interface PublicOverview {
-  online_nodes: number;
-  total_nodes: number;
-  project_count: number;
-  recent_builds: Array<{
-    build_id: string;
-    project_name: string;
-    project_slug: string;
-    phase: LifecyclePhase;
-    overall_score: number;
-    passed: boolean;
-    created_at: string;
-  }>;
-}

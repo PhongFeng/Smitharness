@@ -1,5 +1,5 @@
 [Unit]
-Description=Smitharness v2 Godot 3D Agent Control Plane
+Description=Smitharness Game Development Agent Control Plane
 After=network.target postgresql.service
 
 [Service]

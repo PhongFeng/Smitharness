@@ -21,10 +21,10 @@ tools:
   blender: /Applications/Blender.app/Contents/MacOS/Blender
   chrome: /Applications/Google Chrome.app/Contents/MacOS/Google Chrome
   codex: /Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex
-  qoder_cn: /Users/phong/.local/bin/qoderclicn
+  qoder_cn: ~/.local/bin/qoderclicn
 
 github:
-  owner: PhongFeng
+  owner: <github-owner>
   token_file: ~/.smitharness/github.token
   ssh_key: ~/.ssh/smitharness_github
   visibility: private

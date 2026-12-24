@@ -44,8 +44,8 @@ export function BuildsPlaytestPage({ project }: { project?: Project }) {
     <div className="stack">
       <div className="card">
         <div className="card-head">
-          <h3>Godot 3D Web 构建与试玩列表 {project ? `· ${project.name}` : ''}</h3>
-          <span className="muted">每次里程碑自动导出 WebGL 3D 包并产出量化 Scorecard</span>
+          <h3>游戏构建与试玩列表 {project ? `· ${project.name}` : ''}</h3>
+          <span className="muted">每次里程碑自动导出可试玩构建并产出量化 Scorecard</span>
         </div>
         <table>
           <thead>
@@ -85,21 +85,21 @@ export function BuildsPlaytestPage({ project }: { project?: Project }) {
                       playMut.mutate(b.id);
                     }}
                   >
-                    浏览器试玩 3D
+                    在线试玩
                   </button>
                 </td>
               </tr>
             ))}
           </tbody>
         </table>
-        {!builds.data?.length && <p className="muted">暂无可试玩的 Web 3D 构建。</p>}
+        {!builds.data?.length && <p className="muted">暂无可试玩的构建。</p>}
       </div>
 
       {ticket && (
         <div className="card" style={{ borderColor: 'var(--mint)' }}>
           <div className="card-head">
             <div>
-              <h3>在线 Godot 3D Web 试玩（有效期 2 小时）</h3>
+              <h3>在线试玩（有效期 2 小时）</h3>
               <p className="muted mono">{ticket.url}</p>
             </div>
             <div className="row">
@@ -112,7 +112,7 @@ export function BuildsPlaytestPage({ project }: { project?: Project }) {
             </div>
           </div>
           <iframe
-            title="Godot 3D Web Playtest"
+            title="Game Web Playtest"
             src={ticket.url}
             sandbox="allow-scripts allow-pointer-lock allow-same-origin"
             style={{ width: '100%', height: 540, border: '1px solid var(--line)', borderRadius: 10, background: '#050911' }}

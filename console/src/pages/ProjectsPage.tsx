@@ -45,8 +45,8 @@ export function ProjectsPage({
       <div className="grid-2">
         <div className="card">
           <div className="card-head">
-            <h3>新建 3D 游戏项目</h3>
-            <span className="pill ok">Godot 4 3D Web 模板</span>
+            <h3>新建游戏项目</h3>
+            <span className="pill ok">起步模板</span>
           </div>
           <form
             className="stack"
@@ -67,13 +67,13 @@ export function ProjectsPage({
                 <input
                   value={slug}
                   onChange={(e) => setSlug(e.target.value)}
-                  placeholder="crystal-runner-3d"
+                  placeholder="my-game-project"
                   required
                 />
               </label>
               <label>
                 游戏名称
-                <input value={name} onChange={(e) => setName(e.target.value)} placeholder="星晶追猎 3D" required />
+                <input value={name} onChange={(e) => setName(e.target.value)} placeholder="项目名称" required />
               </label>
             </div>
             <label>
@@ -82,15 +82,15 @@ export function ProjectsPage({
                 rows={2}
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
-                placeholder="第三人称 3D 动作解谜，使用 Blender PBR 场景与代码合成空间音效..."
+                placeholder="简述核心玩法、视觉风格与目标平台..."
               />
             </label>
             <label>
-              GitHub 远程仓库 URL（留空且开启自动建仓时，由算力节点自动建仓并推送）
+              Git 远程仓库 URL（留空且开启自动建仓时，由算力节点自动建仓并推送）
               <input
                 value={repoUrl}
                 onChange={(e) => setRepoUrl(e.target.value)}
-                placeholder="git@github.com:PhongFeng/crystal-runner-3d.git"
+                placeholder="git@github.com:<owner>/<repo>.git"
               />
             </label>
             <label className="row" style={{ gridAutoFlow: 'column', justifyContent: 'start' }}>
@@ -104,7 +104,7 @@ export function ProjectsPage({
             </label>
             {createMut.error && <div className="error-banner">{(createMut.error as Error).message}</div>}
             <button className="btn primary" type="submit" disabled={createMut.isPending}>
-              {createMut.isPending ? '创建并派发初始化任务...' : '创建项目并初始化 Godot 3D 仓库'}
+              {createMut.isPending ? '创建并派发初始化任务...' : '创建项目并初始化仓库'}
             </button>
           </form>
         </div>
@@ -145,7 +145,7 @@ export function ProjectsPage({
                 </div>
               </div>
             ))}
-            {!projects.data?.length && <p className="muted">还没有游戏项目，先在左侧创建第一款 3D 游戏。</p>}
+            {!projects.data?.length && <p className="muted">还没有游戏项目，先在左侧创建第一个项目。</p>}
           </div>
         </div>
       </div>

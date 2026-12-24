@@ -33,7 +33,7 @@ export function EvolutionPage({ project }: { project?: Project }) {
     <div className="stack">
       <div className="card">
         <div className="card-head">
-          <h3>双一级 Agent 分学科基准评估（Codex CLI vs Qoder CN CLI）</h3>
+          <h3>协作 Agent 分学科基准评估</h3>
           <span className="muted">基于真实运行轨迹自动累计通过率与平均耗时</span>
         </div>
         {benchmarks.data?.length ? (

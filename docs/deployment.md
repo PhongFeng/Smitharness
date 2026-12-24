@@ -1,13 +1,13 @@
-# Smitharness v2 部署手册
+# Smitharness 部署手册
 
-## 1. 服务器（`agentrib` · Ubuntu + Go + PostgreSQL + Nginx）
+## 1. 服务器（Ubuntu + Go + PostgreSQL + Nginx）
 
 1. 编译服务端：`cd server && go build -o smitharness-server ./cmd/smitharness-server`
 2. 安装服务与 Nginx 片段：`sudo bash deploy/install-server.sh /path/to/smitharness-server`
 3. 发布官网与控制台静态包：`sudo bash deploy/publish-web.sh /path/to/repo /path/to/console-dist.tgz 3`
-4. 验证：`curl -fsS https://smitharness.agentrib.com/healthz` 返回 `{"status":"ok","version":"2.0.0"}`。
+4. 验证：`curl -fsS https://smitharness.agentrib.com/healthz` 返回 `{"status":"ok"}`。
 
-## 2. 算力节点（`mac-mini` · Apple Silicon + Python 3.12 + Godot 4 + Blender 4.5 LTS）
+## 2. 算力节点（Python 3.12 + 游戏引擎 + 建模工具）
 
 1. 系统标准目录安装：
    - `/Applications/Godot.app`（及对应官方 Export Templates 至 `~/Library/Application Support/Godot/export_templates/<ver>/`）

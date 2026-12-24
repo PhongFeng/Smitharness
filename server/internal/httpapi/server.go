@@ -53,9 +53,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) routes() {
-	// Public health & overview
+	// Health check only (no operational data exposed without authentication)
 	s.mux.HandleFunc("GET /healthz", s.handleHealth)
-	s.mux.HandleFunc("GET /api/v1/public/overview", s.handlePublicOverview)
 
 	// Operator API
 	s.mux.HandleFunc("GET /api/v1/auth/check", s.requireOperator(s.handleAuthCheck))
@@ -167,16 +166,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"status": "degraded", "error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]string{"status": "ok", "version": "2.0.0"})
-}
-
-func (s *Server) handlePublicOverview(w http.ResponseWriter, r *http.Request) {
-	ov, err := s.store.GetPublicOverview(r.Context())
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	writeJSON(w, http.StatusOK, ov)
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 
 func (s *Server) handleAuthCheck(w http.ResponseWriter, r *http.Request) {

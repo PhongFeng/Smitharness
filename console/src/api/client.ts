@@ -10,13 +10,12 @@ import type {
   PlannedTaskSpec,
   PlayTicket,
   Project,
-  PublicOverview,
   Run,
   RunEvent,
   Task,
 } from './types';
 
-const TOKEN_KEY = 'smitharness_operator_token_v2';
+const TOKEN_KEY = 'smitharness_operator_token';
 
 export function getStoredToken(): string {
   return localStorage.getItem(TOKEN_KEY) || '';
@@ -56,7 +55,6 @@ async function req<T>(path: string, init?: RequestInit, auth = true): Promise<T>
 }
 
 export const api = {
-  publicOverview: () => req<PublicOverview>('/api/v1/public/overview', undefined, false),
   checkAuth: (token: string) =>
     req<{ authenticated: boolean }>(
       '/api/v1/auth/check',

@@ -26,8 +26,12 @@ h1, h2, h3, h4, p { margin: 0; }
   padding: 12px 24px; background: #070b14ee; backdrop-filter: blur(10px);
   border-bottom: 1px solid #1b283d;
 }
-.brand { display: inline-flex; align-items: center; gap: 10px; font-weight: 760; font-size: 18px; color: var(--ink); }
-.brand span { color: var(--mint); }
+.brand { display: inline-flex; align-items: center; gap: 10px; font-weight: 760; font-size: 18px; color: var(--ink); text-decoration: none; }
+.brand:hover { text-decoration: none; }
+.brand-name { display: inline; }
+.brand-name em { font-style: normal; color: var(--mint); }
+.login-wrap { min-height: calc(100vh - 120px); display: flex; align-items: center; justify-content: center; padding: 24px; }
+.login-card { width: min(460px, 100%); }
 .tabs { display: flex; flex-wrap: wrap; gap: 6px; }
 .tab {
   background: transparent; border: 1px solid transparent; color: var(--muted);
