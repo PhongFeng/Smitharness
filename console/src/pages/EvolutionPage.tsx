@@ -109,7 +109,7 @@ export function EvolutionPage({
         </div>
         <div className="stack">
           {proposals.data?.map((p) => (
-            <div key={p.id} className="card" style={{ background: '#0a111f' }}>
+            <div key={p.id} className="card-inset">
               <div className="card-head">
                 <div className="row">
                   <strong className="mono">{p.skill_name}</strong>

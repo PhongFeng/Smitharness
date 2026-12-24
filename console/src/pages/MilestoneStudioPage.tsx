@@ -116,15 +116,7 @@ export function MilestoneStudioPage({ project }: { project: Project }) {
             {milestones.data.map((m) => (
               <div
                 key={m.id}
-                className="card"
-                style={{
-                  padding: '10px 14px',
-                  cursor: 'pointer',
-                  background: '#0a111f',
-                  borderColor: activeMs?.id === m.id ? 'var(--mint)' : undefined,
-                  minWidth: 230,
-                  flex: '1 1 240px',
-                }}
+                className={`ms-card ${activeMs?.id === m.id ? 'active' : ''}`}
                 onClick={() => setSelectedMsId(m.id)}
               >
                 <div className="row" style={{ justifyContent: 'space-between' }}>
@@ -173,7 +165,7 @@ export function MilestoneStudioPage({ project }: { project: Project }) {
           {approveMs.error && <div className="error-banner">{(approveMs.error as Error).message}</div>}
           <div className="stack">
             {editablePlan.map((sp, idx) => (
-              <div key={sp.key || idx} className="card" style={{ background: '#0a111f', padding: 14 }}>
+              <div key={sp.key || idx} className="card-inset">
                 <div className="grid-3">
                   <label>
                     任务标题
@@ -255,11 +247,9 @@ export function MilestoneStudioPage({ project }: { project: Project }) {
               {tasks.data?.map((t) => (
                 <tr
                   key={t.id}
+                  className={selectedTask?.id === t.id ? 'selected' : undefined}
                   onClick={() => setSelectedTaskId(t.id)}
-                  style={{
-                    cursor: 'pointer',
-                    background: selectedTask?.id === t.id ? '#121d31' : undefined,
-                  }}
+                  style={{ cursor: 'pointer' }}
                 >
                   <td>
                     <strong>{t.title}</strong>

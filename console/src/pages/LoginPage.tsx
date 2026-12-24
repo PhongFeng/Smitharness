@@ -23,10 +23,14 @@ export function LoginPage({ onSignedIn }: { onSignedIn: () => void }) {
 
   return (
     <div className="login-wrap">
-      <div className="card login-card">
-        <div className="stack">
+      <div className="login-card">
+        <div className="stack" style={{ gap: 18 }}>
           <div>
-            <h2>登录工作台</h2>
+            <div className="login-brand">
+              <img src="/favicon.svg" alt="Smitharness" width={28} height={28} />
+              <span className="login-eyebrow">Studio Control Plane</span>
+            </div>
+            <h2>登录制作人工作台</h2>
             <p className="muted" style={{ marginTop: 6 }}>
               输入操作员令牌以管理游戏项目、算力节点与构建任务。
             </p>
@@ -44,12 +48,12 @@ export function LoginPage({ onSignedIn }: { onSignedIn: () => void }) {
               />
             </label>
             {authError && <div className="error-banner">{authError}</div>}
-            <div className="row" style={{ justifyContent: 'space-between' }}>
+            <div className="row" style={{ justifyContent: 'space-between', marginTop: 4 }}>
               <button className="btn primary" type="submit" disabled={busy}>
-                {busy ? '验证中...' : '登录'}
+                {busy ? '验证中...' : '登录工作台'}
               </button>
-              <a className="btn" href="/">
-                返回官网
+              <a className="btn ghost" href="https://smitharness.agentrib.com/">
+                ← 返回官网
               </a>
             </div>
           </form>

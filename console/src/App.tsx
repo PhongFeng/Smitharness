@@ -95,15 +95,10 @@ export function App() {
         <div className="row">
           <a
             className="brand"
-            href={authenticated ? '#/projects' : '/'}
-            onClick={(e) => {
-              if (authenticated) {
-                e.preventDefault();
-                navigate({ scope: 'projects' });
-              }
-            }}
+            href="https://smitharness.agentrib.com/"
+            title="返回 Smitharness 官网首页"
           >
-            <img src="/favicon.svg" alt="Smitharness" style={{ width: 24, height: 24 }} />
+            <img src="/favicon.svg" alt="Smitharness" width={24} height={24} />
             <span className="brand-name">
               Smith<em>arness</em>
             </span>

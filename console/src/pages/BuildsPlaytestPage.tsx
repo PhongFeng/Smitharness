@@ -62,11 +62,12 @@ export function BuildsPlaytestPage({ project }: { project?: Project }) {
             {builds.data?.map((b) => (
               <tr
                 key={b.id}
+                className={current?.id === b.id ? 'selected' : undefined}
                 onClick={() => {
                   setSelectedBuildId(b.id);
                   setTicket(null);
                 }}
-                style={{ cursor: 'pointer', background: current?.id === b.id ? '#121d31' : undefined }}
+                style={{ cursor: 'pointer' }}
               >
                 <td className="mono">{b.id}</td>
                 <td className="mono">{b.git_sha.slice(0, 8)}</td>
@@ -115,7 +116,7 @@ export function BuildsPlaytestPage({ project }: { project?: Project }) {
             title="Game Web Playtest"
             src={ticket.url}
             sandbox="allow-scripts allow-pointer-lock allow-same-origin"
-            style={{ width: '100%', height: 540, border: '1px solid var(--line)', borderRadius: 10, background: '#050911' }}
+            style={{ width: '100%', height: 540, border: '1px solid var(--line)', borderRadius: 10, background: '#07080b' }}
           />
         </div>
       )}
@@ -127,15 +128,23 @@ export function BuildsPlaytestPage({ project }: { project?: Project }) {
               <h3>构建量化评分卡 · {current.overall_score.toFixed(1)} / 100</h3>
               <span className={`pill ${current.passed ? 'ok' : 'err'}`}>{current.passed ? 'RRC PASS' : 'NEEDS FIX'}</span>
             </div>
-            <div className="stack">
-              {Object.entries(current.scorecard?.dimensions || {}).map(([key, dim]) => (
-                <div key={key} className="row" style={{ justifyContent: 'space-between', padding: '8px 0', borderBottom: '1px solid #1d2b40' }}>
-                  <strong className="mono">{key}</strong>
-                  <span className="pill info mono">
-                    {dim.score} / {dim.max}
-                  </span>
-                </div>
-              ))}
+            <div style={{ display: 'grid', gap: 2 }}>
+              {Object.entries(current.scorecard?.dimensions || {}).map(([key, dim]) => {
+                const pct = dim.max > 0 ? Math.min(100, Math.max(0, (dim.score / dim.max) * 100)) : 0;
+                return (
+                  <div key={key} className="score-dim-row">
+                    <div className="row" style={{ justifyContent: 'space-between' }}>
+                      <strong className="mono">{key}</strong>
+                      <span className="pill info mono">
+                        {dim.score} / {dim.max}
+                      </span>
+                    </div>
+                    <div className="score-bar-track">
+                      <div className="score-bar-fill" style={{ width: `${pct}%` }} />
+                    </div>
+                  </div>
+                );
+              })}
             </div>
 
             {current.previews?.length ? (

@@ -78,12 +78,12 @@ export function ProjectsDirectoryPage({ onOpenProject }: { onOpenProject: (p: Pr
           ))}
         </div>
       ) : (
-        <div className="card" style={{ textAlign: 'center', padding: 48 }}>
+        <div className="card empty-state">
           <h3>还没有游戏项目</h3>
-          <p className="muted" style={{ margin: '8px 0 18px' }}>
+          <p className="muted">
             创建第一个游戏项目，算力节点会自动初始化独立 Git 仓库与起步模板。
           </p>
-          <button className="btn primary" onClick={() => setShowCreate(true)}>
+          <button className="btn primary" style={{ marginTop: 6 }} onClick={() => setShowCreate(true)}>
             + 新建游戏项目
           </button>
         </div>

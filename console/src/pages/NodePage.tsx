@@ -63,19 +63,19 @@ export function NodePage() {
               </div>
 
               <div className="grid-4" style={{ marginBottom: 14 }}>
-                <div className="card" style={{ padding: 12, background: '#0a111f' }}>
+                <div className="stat-tile">
                   <div className="muted">游戏引擎</div>
                   <div className="mono">{n.capabilities.godot_version || '未探测'}</div>
                 </div>
-                <div className="card" style={{ padding: 12, background: '#0a111f' }}>
+                <div className="stat-tile">
                   <div className="muted">建模与动画</div>
                   <div className="mono">{n.capabilities.blender_version || '未探测'}</div>
                 </div>
-                <div className="card" style={{ padding: 12, background: '#0a111f' }}>
+                <div className="stat-tile">
                   <div className="muted">浏览器自动化 QA</div>
                   <div className="mono">{n.capabilities.chrome_ready ? '就绪' : '未就绪'}</div>
                 </div>
-                <div className="card" style={{ padding: 12, background: '#0a111f' }}>
+                <div className="stat-tile">
                   <div className="muted">Git 远程推送</div>
                   <div className="mono">{n.capabilities.github_ready ? '凭据就绪' : '未配置'}</div>
                 </div>
@@ -84,7 +84,7 @@ export function NodePage() {
               {agentEntries.length > 0 && (
                 <div className="grid-2">
                   {agentEntries.map(([aid, st]) => (
-                    <div key={aid} className="card" style={{ padding: 14, background: '#0a111f' }}>
+                    <div key={aid} className="card-inset">
                       <div className="row" style={{ justifyContent: 'space-between' }}>
                         <strong className="mono">{aid}</strong>
                         <span className={`pill ${st?.installed ? 'ok' : 'err'}`}>
@@ -111,7 +111,7 @@ export function NodePage() {
           );
         })}
         {!nodes.data?.length && (
-          <div className="card" style={{ textAlign: 'center', padding: 40 }}>
+          <div className="card empty-state">
             <p className="muted">尚未注册算力节点，点击右上角「+ 注册算力节点」生成接入令牌。</p>
           </div>
         )}
