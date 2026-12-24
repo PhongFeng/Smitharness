@@ -41,7 +41,7 @@ uv venv --python 3.12 --clear "$ENVS_DIR/gen-3d"
 uv pip install --python "$ENVS_DIR/gen-3d/bin/python" \
   mflux pillow trimesh numpy scipy huggingface_hub pyyaml \
   mlx-arsenal scikit-image PyMCubes xatlas pymeshlab omegaconf rembg onnxruntime \
-  diffusers einops accelerate torchvision opencv-python
+  diffusers einops accelerate torchvision opencv-python fast-simplification
 if [ ! -d "$VENDOR_DIR/Hunyuan3D-2.1-mlx" ]; then
   curl -fSL --retry 3 https://api.github.com/repos/dgrauet/Hunyuan3D-2.1-mlx/zipball -o /tmp/hy3d.zip
   mkdir -p /tmp/hy3d-extract && unzip -q /tmp/hy3d.zip -d /tmp/hy3d-extract
