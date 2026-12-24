@@ -26,6 +26,14 @@ export function BuildsPlaytestPage({ project }: { project?: Project }) {
     onSuccess: (tk) => setTicket(tk),
   });
 
+  const verifyMut = useMutation({
+    mutationFn: () => api.triggerVerify(project!.id),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['builds'] });
+      qc.invalidateQueries({ queryKey: ['tasks'] });
+    },
+  });
+
   const fbMut = useMutation({
     mutationFn: () =>
       api.submitFeedback(current!.id, {
@@ -47,10 +55,26 @@ export function BuildsPlaytestPage({ project }: { project?: Project }) {
         <div className="card-head">
           <div>
             <h3>游戏构建与试玩列表</h3>
-            <p className="muted">每次里程碑自动导出可试玩构建并产出量化 Scorecard。</p>
+            <p className="muted">每次里程碑自动导出可试玩构建并产出量化 Scorecard，也可随时对当前 main 触发零额度消耗的确定性构建校验。</p>
           </div>
-          <span className="pill">{builds.data?.length || 0} 个构建</span>
+          <div className="row" style={{ gap: 8 }}>
+            {project && (
+              <button
+                className="btn"
+                onClick={() => verifyMut.mutate()}
+                disabled={verifyMut.isPending}
+              >
+                {verifyMut.isPending ? '派发中...' : '立即构建与校验'}
+              </button>
+            )}
+            <span className="pill">{builds.data?.length || 0} 个构建</span>
+          </div>
         </div>
+        {verifyMut.isSuccess && (
+          <div className="pill ok" style={{ marginBottom: 12 }}>
+            已派发确定性校验任务（零 LLM 消耗），算力节点将自动运行 Blender/Audio/Godot/WebGL 校验并生成新构建。
+          </div>
+        )}
         <table>
           <thead>
             <tr>

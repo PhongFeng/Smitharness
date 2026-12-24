@@ -119,6 +119,11 @@ export const api = {
     const q = projectId ? `?project_id=${encodeURIComponent(projectId)}` : '';
     return req<{ builds: Build[] }>(`/api/v1/builds${q}`).then((r) => r.builds);
   },
+  triggerVerify: (projectId: string, milestoneId = '') =>
+    req<{ task: Task }>(`/api/v1/projects/${encodeURIComponent(projectId)}/verify`, {
+      method: 'POST',
+      body: JSON.stringify({ milestone_id: milestoneId }),
+    }),
   issuePlayTicket: (buildId: string) =>
     req<PlayTicket>(`/api/v1/builds/${encodeURIComponent(buildId)}/play-ticket`, { method: 'POST' }),
   submitFeedback: (

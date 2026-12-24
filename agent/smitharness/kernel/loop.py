@@ -36,7 +36,8 @@ Available first-class agents: "codex", "qoder-cn".
 Rules:
 1. Keep tasks focused and ordered with clear dependencies (e.g., blender_3d & audio can run in parallel after product/tech, then godot_dev/ui integrates them).
 2. Always keep Godot 3D assets compatible with WebGL 2.0 (gl_compatibility, low-to-mid poly PBR .glb, procedural .wav audio).
-3. Output strict JSON with schema:
+3. Do NOT create a separate Web export / Chrome browser QA / Scorecard execute task: Smitharness automatically appends a zero-LLM deterministic 'verify' task at the end of every milestone that runs Blender PBR/skinning/sync checks, Audio DSP/sync checks, Godot headless tests, WebGL export, and Chrome .smitharness/qa_script.json verification. Keep execute tasks focused on authoring docs, 3D assets, audio, code, UI, unit tests, and qa_script.json updates.
+4. Output strict JSON with schema:
 {
   "summary": "one-paragraph milestone strategy",
   "tasks": [

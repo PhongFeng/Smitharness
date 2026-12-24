@@ -64,6 +64,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/v1/projects", s.requireOperator(s.handleListProjects))
 	s.mux.HandleFunc("POST /api/v1/projects", s.requireOperator(s.handleCreateProject))
 	s.mux.HandleFunc("GET /api/v1/projects/{id}", s.requireOperator(s.handleGetProject))
+	s.mux.HandleFunc("POST /api/v1/projects/{id}/verify", s.requireOperator(s.handleTriggerVerify))
 
 	s.mux.HandleFunc("GET /api/v1/projects/{id}/milestones", s.requireOperator(s.handleListMilestones))
 	s.mux.HandleFunc("POST /api/v1/projects/{id}/milestones", s.requireOperator(s.handleCreateMilestone))
@@ -250,6 +251,28 @@ func (s *Server) handleGetProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, proj)
+}
+
+func (s *Server) handleTriggerVerify(w http.ResponseWriter, r *http.Request) {
+	proj, err := s.store.GetProject(r.Context(), r.PathValue("id"))
+	if errors.Is(err, store.ErrNotFound) {
+		writeErr(w, http.StatusNotFound, "project not found")
+		return
+	}
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	var body struct {
+		MilestoneID string `json:"milestone_id"`
+	}
+	_ = decodeJSON(r, &body)
+	task, err := s.store.EnqueueVerifyTask(r.Context(), proj.ID, strings.TrimSpace(body.MilestoneID))
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"task": task})
 }
 
 func (s *Server) handleListMilestones(w http.ResponseWriter, r *http.Request) {

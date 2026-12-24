@@ -742,6 +742,38 @@ func (s *Store) ListTasks(ctx context.Context, projectID, milestoneID string) ([
 	return out, rows.Err()
 }
 
+// EnqueueVerifyTask queues an immediate deterministic Verify build on the project's current main branch (zero LLM cost).
+func (s *Store) EnqueueVerifyTask(ctx context.Context, projectID, milestoneID string) (domain.Task, error) {
+	var msParam any
+	if milestoneID != "" {
+		msParam = milestoneID
+	}
+	var t domain.Task
+	var accRaw, depRaw, payRaw []byte
+	accBytes, _ := json.Marshal([]string{
+		"Blender PBR/skinning/sync checks pass",
+		"Audio DSP/sync checks pass",
+		"Godot headless tests & Web export succeed",
+		"Chrome WebGL QA passes with zero console errors",
+	})
+	err := s.pool.QueryRow(ctx, `
+		INSERT INTO tasks(id, project_id, milestone_id, sequence, title, kind, discipline, agent, instructions, acceptance_criteria, status)
+		VALUES($1,$2,$3,998,'On-Demand Deterministic Web Build & Scorecard Verify','verify','qa','codex','Run deterministic Blender/Audio/Godot/WebGL verification and publish Scorecard for current main.',$4,'queued')
+		RETURNING id, project_id, COALESCE(milestone_id,''), sequence, title, kind, discipline, agent, instructions, acceptance_criteria, depends_on, status, base_sha, commit_sha, merged_sha, attempt_count, max_attempts, error_summary, payload, created_at, updated_at
+	`, newID("task"), projectID, msParam, accBytes).Scan(
+		&t.ID, &t.ProjectID, &t.MilestoneID, &t.Sequence, &t.Title, &t.Kind, &t.Discipline, &t.Agent,
+		&t.Instructions, &accRaw, &depRaw, &t.Status, &t.BaseSHA, &t.CommitSHA, &t.MergedSHA,
+		&t.AttemptCount, &t.MaxAttempts, &t.ErrorSummary, &payRaw, &t.CreatedAt, &t.UpdatedAt,
+	)
+	if err != nil {
+		return domain.Task{}, err
+	}
+	_ = json.Unmarshal(accRaw, &t.AcceptanceCriteria)
+	_ = json.Unmarshal(depRaw, &t.DependsOn)
+	t.Payload = payRaw
+	return t, nil
+}
+
 func (s *Store) RetryTask(ctx context.Context, taskID string) (domain.Task, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
