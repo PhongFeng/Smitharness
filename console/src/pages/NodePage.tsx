@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api/client';
+import { IconPlus } from '../components/Icons';
 
 export function NodePage() {
   const qc = useQueryClient();
@@ -28,7 +29,7 @@ export function NodePage() {
       <div className="page-header">
         <div>
           <h1>算力节点</h1>
-          <p>平台共享算力资源池，实时监测节点心跳、游戏引擎、建模工具与已接入的协作 Agent CLI。</p>
+          <p>平台共享算力资源池，实时监测节点心跳、引擎工具链与已接入的协作 Agent CLI。</p>
         </div>
         <button
           className="btn primary"
@@ -37,7 +38,8 @@ export function NodePage() {
             setShowRegister(true);
           }}
         >
-          + 注册算力节点
+          <IconPlus />
+          <span>注册算力节点</span>
         </button>
       </div>
 
@@ -48,8 +50,11 @@ export function NodePage() {
             <div key={n.id} className="card">
               <div className="card-head">
                 <div className="row">
-                  <strong style={{ fontSize: 17 }}>{n.name}</strong>
-                  <span className={`pill ${n.online ? 'ok' : 'err'}`}>{n.online ? '在线' : '离线'}</span>
+                  <strong style={{ fontFamily: 'var(--display)', fontSize: 18 }}>{n.name}</strong>
+                  <span className={`pill ${n.online ? 'ok' : 'err'}`}>
+                    <span className="dot" />
+                    {n.online ? '在线' : '离线'}
+                  </span>
                   <span className="pill info mono">
                     {n.capabilities.os}/{n.capabilities.arch}
                   </span>
@@ -57,41 +62,46 @@ export function NodePage() {
                     <span className="pill mono">Brain: {n.capabilities.brain_provider}</span>
                   )}
                 </div>
-                <span className="muted mono">
+                <span className="dim mono">
                   最后心跳: {n.last_seen_at ? new Date(n.last_seen_at).toLocaleString() : '从未连接'}
                 </span>
               </div>
 
               <div className="grid-4" style={{ marginBottom: 14 }}>
-                <div className="stat-tile">
-                  <div className="muted">游戏引擎</div>
-                  <div className="mono">{n.capabilities.godot_version || '未探测'}</div>
+                <div className="sub-card">
+                  <div className="dim">游戏引擎</div>
+                  <div className="mono" style={{ marginTop: 4 }}>{n.capabilities.godot_version || '未探测'}</div>
                 </div>
-                <div className="stat-tile">
-                  <div className="muted">建模与动画</div>
-                  <div className="mono">{n.capabilities.blender_version || '未探测'}</div>
+                <div className="sub-card">
+                  <div className="dim">建模与动画</div>
+                  <div className="mono" style={{ marginTop: 4 }}>{n.capabilities.blender_version || '未探测'}</div>
                 </div>
-                <div className="stat-tile">
-                  <div className="muted">浏览器自动化 QA</div>
-                  <div className="mono">{n.capabilities.chrome_ready ? '就绪' : '未就绪'}</div>
+                <div className="sub-card">
+                  <div className="dim">浏览器自动化 QA</div>
+                  <div className="mono" style={{ marginTop: 4, color: n.capabilities.chrome_ready ? 'var(--emerald)' : 'var(--dim)' }}>
+                    {n.capabilities.chrome_ready ? '就绪' : '未就绪'}
+                  </div>
                 </div>
-                <div className="stat-tile">
-                  <div className="muted">Git 远程推送</div>
-                  <div className="mono">{n.capabilities.github_ready ? '凭据就绪' : '未配置'}</div>
+                <div className="sub-card">
+                  <div className="dim">Git 远程推送</div>
+                  <div className="mono" style={{ marginTop: 4, color: n.capabilities.github_ready ? 'var(--emerald)' : 'var(--dim)' }}>
+                    {n.capabilities.github_ready ? '凭据就绪' : '未配置'}
+                  </div>
                 </div>
               </div>
 
               {agentEntries.length > 0 && (
                 <div className="grid-2">
                   {agentEntries.map(([aid, st]) => (
-                    <div key={aid} className="card-inset">
+                    <div key={aid} className="sub-card">
                       <div className="row" style={{ justifyContent: 'space-between' }}>
-                        <strong className="mono">{aid}</strong>
+                        <strong className="mono" style={{ fontSize: 13.5 }}>{aid}</strong>
                         <span className={`pill ${st?.installed ? 'ok' : 'err'}`}>
+                          <span className="dot" />
                           {st?.installed ? st.account || 'installed' : '未安装'}
                         </span>
                       </div>
-                      <div className="muted mono" style={{ marginTop: 6 }}>
+                      <div className="dim mono" style={{ marginTop: 6 }}>
                         版本: {st?.version || '-'}
                       </div>
                       {st?.quotas?.length ? (
@@ -111,8 +121,8 @@ export function NodePage() {
           );
         })}
         {!nodes.data?.length && (
-          <div className="card empty-state">
-            <p className="muted">尚未注册算力节点，点击右上角「+ 注册算力节点」生成接入令牌。</p>
+          <div className="card" style={{ textAlign: 'center', padding: 48 }}>
+            <p className="muted">尚未注册算力节点，点击右上角「注册算力节点」生成接入令牌。</p>
           </div>
         )}
       </div>
@@ -123,7 +133,9 @@ export function NodePage() {
             <div className="card-head">
               <div>
                 <h3>注册新算力节点</h3>
-                <p className="muted">为待接入的算力节点签发独立认证令牌。</p>
+                <p className="muted" style={{ marginTop: 3 }}>
+                  为待接入的算力节点签发独立认证令牌。
+                </p>
               </div>
               <button className="btn ghost" onClick={() => setShowRegister(false)} disabled={regMut.isPending}>
                 ✕

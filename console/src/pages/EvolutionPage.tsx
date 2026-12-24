@@ -44,13 +44,13 @@ export function EvolutionPage({
       <div className="page-header">
         <div>
           <h1>进化与评测</h1>
-          <p>跨所有游戏项目汇总协作 Agent 分学科基准、全局技能优化提案与经验库。</p>
+          <p>跨全部游戏项目汇总协作 Agent 分学科基准、技能优化提案与经验知识库。</p>
         </div>
         <div className="row">
           <label style={{ gridAutoFlow: 'column', alignItems: 'center', gap: 8 }}>
             <span>按游戏筛选：</span>
             <select
-              style={{ width: 'auto', minWidth: 180 }}
+              style={{ width: 'auto', minWidth: 190 }}
               value={filterProjectId}
               onChange={(e) => setFilterProjectId(e.target.value)}
             >
@@ -68,7 +68,7 @@ export function EvolutionPage({
       <div className="card">
         <div className="card-head">
           <h3>协作 Agent 分学科基准评估（全平台汇总）</h3>
-          <span className="muted">跨所有游戏项目的真实运行轨迹累计通过率与平均耗时</span>
+          <span className="dim">基于真实运行轨迹累计通过率与平均耗时</span>
         </div>
         {benchmarks.data?.length ? (
           <table>
@@ -91,7 +91,9 @@ export function EvolutionPage({
                   </td>
                   <td className="mono">{row.total_runs}</td>
                   <td className="mono">{row.succeeded_runs}</td>
-                  <td className="mono">{(row.pass_rate * 100).toFixed(1)}%</td>
+                  <td className="mono" style={{ color: row.pass_rate >= 0.8 ? 'var(--emerald)' : 'var(--accent-soft)' }}>
+                    {(row.pass_rate * 100).toFixed(1)}%
+                  </td>
                   <td className="mono">{(row.avg_duration_ms / 1000).toFixed(1)}s</td>
                 </tr>
               ))}
@@ -105,12 +107,12 @@ export function EvolutionPage({
       <div className="card">
         <div className="card-head">
           <h3>技能优化提案与版本回滚（SKILL.md Evolution）</h3>
-          <span className="muted">{proposals.data?.length || 0} 条提案</span>
+          <span className="pill">{proposals.data?.length || 0} 条提案</span>
         </div>
         <div className="stack">
           {proposals.data?.map((p) => (
-            <div key={p.id} className="card-inset">
-              <div className="card-head">
+            <div key={p.id} className="sub-card">
+              <div className="card-head" style={{ marginBottom: 10 }}>
                 <div className="row">
                   <strong className="mono">{p.skill_name}</strong>
                   <span className="pill info mono">
@@ -119,7 +121,7 @@ export function EvolutionPage({
                   {p.project_id && (
                     <button
                       className="pill"
-                      style={{ cursor: 'pointer', background: 'transparent' }}
+                      style={{ cursor: 'pointer' }}
                       onClick={() => onOpenProjectMemory(p.project_id!)}
                     >
                       来源: {projectNameById.get(p.project_id) || p.project_id}
@@ -173,7 +175,7 @@ export function EvolutionPage({
       <div className="card">
         <div className="card-head">
           <h3>跨项目经验库（lessons.jsonl）</h3>
-          <span className="muted">{lessons.data?.length || 0} 条经验</span>
+          <span className="pill">{lessons.data?.length || 0} 条</span>
         </div>
         {lessons.data?.length ? (
           <table>
@@ -192,19 +194,22 @@ export function EvolutionPage({
                   <td>
                     <button
                       className="btn ghost"
-                      style={{ padding: '2px 6px' }}
+                      style={{ height: 26, padding: '0 8px', fontSize: 12.5 }}
                       onClick={() => onOpenProjectMemory(l.project_id)}
                     >
                       {projectNameById.get(l.project_id) || l.project_id}
                     </button>
                   </td>
                   <td>
-                    <span className="pill">{l.discipline}</span> <span className="pill info">{l.agent}</span>
+                    <div className="row" style={{ gap: 5 }}>
+                      <span className="pill">{l.discipline}</span>
+                      <span className="pill info">{l.agent}</span>
+                    </div>
                   </td>
                   <td>{l.symptom}</td>
                   <td>
-                    <div className="muted">{l.root_cause}</div>
-                    <div>{l.resolution}</div>
+                    <div className="dim">{l.root_cause}</div>
+                    <div style={{ marginTop: 2 }}>{l.resolution}</div>
                   </td>
                   <td className="mono">{l.check_rule || '-'}</td>
                 </tr>

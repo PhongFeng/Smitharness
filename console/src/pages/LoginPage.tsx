@@ -22,17 +22,21 @@ export function LoginPage({ onSignedIn }: { onSignedIn: () => void }) {
   }
 
   return (
-    <div className="login-wrap">
+    <div className="login-shell">
       <div className="login-card">
+        <a className="login-logo" href="/">
+          <img src="/favicon.svg" alt="Smitharness" />
+          <span className="brand-name">
+            Smith<em>arness</em>
+          </span>
+        </a>
         <div className="stack" style={{ gap: 18 }}>
           <div>
-            <div className="login-brand">
-              <img src="/favicon.svg" alt="Smitharness" width={28} height={28} />
-              <span className="login-eyebrow">Studio Control Plane</span>
-            </div>
-            <h2>登录制作人工作台</h2>
+            <h2 style={{ fontFamily: 'var(--display)', fontSize: 22, letterSpacing: '-0.025em' }}>
+              登录控制台
+            </h2>
             <p className="muted" style={{ marginTop: 6 }}>
-              输入操作员令牌以管理游戏项目、算力节点与构建任务。
+              仅限授权制作人与操作员访问。请输入操作员令牌以进入工作台。
             </p>
           </div>
           <form onSubmit={handleLogin} className="stack">
@@ -42,19 +46,19 @@ export function LoginPage({ onSignedIn }: { onSignedIn: () => void }) {
                 type="password"
                 value={tokenInput}
                 onChange={(e) => setTokenInput(e.target.value)}
-                placeholder="输入 SMITHARNESS_OPERATOR_TOKEN"
+                placeholder="SMITHARNESS_OPERATOR_TOKEN"
                 autoFocus
                 required
               />
             </label>
             {authError && <div className="error-banner">{authError}</div>}
             <div className="row" style={{ justifyContent: 'space-between', marginTop: 4 }}>
-              <button className="btn primary" type="submit" disabled={busy}>
-                {busy ? '验证中...' : '登录工作台'}
-              </button>
-              <a className="btn ghost" href="https://smitharness.agentrib.com/">
-                ← 返回官网
+              <a className="btn ghost" href="/">
+                返回产品官网
               </a>
+              <button className="btn primary" type="submit" disabled={busy}>
+                {busy ? '验证中...' : '进入工作台'}
+              </button>
             </div>
           </form>
         </div>

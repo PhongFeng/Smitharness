@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api/client';
 import type { Build, PlayTicket, Project } from '../api/types';
+import { IconPlay } from '../components/Icons';
 
 export function BuildsPlaytestPage({ project }: { project?: Project }) {
   const qc = useQueryClient();
@@ -44,8 +45,11 @@ export function BuildsPlaytestPage({ project }: { project?: Project }) {
     <div className="stack">
       <div className="card">
         <div className="card-head">
-          <h3>游戏构建与试玩列表 {project ? `· ${project.name}` : ''}</h3>
-          <span className="muted">每次里程碑自动导出可试玩构建并产出量化 Scorecard</span>
+          <div>
+            <h3>游戏构建与试玩列表</h3>
+            <p className="muted">每次里程碑自动导出可试玩构建并产出量化 Scorecard。</p>
+          </div>
+          <span className="pill">{builds.data?.length || 0} 个构建</span>
         </div>
         <table>
           <thead>
@@ -62,7 +66,7 @@ export function BuildsPlaytestPage({ project }: { project?: Project }) {
             {builds.data?.map((b) => (
               <tr
                 key={b.id}
-                className={current?.id === b.id ? 'selected' : undefined}
+                className={current?.id === b.id ? 'selected' : ''}
                 onClick={() => {
                   setSelectedBuildId(b.id);
                   setTicket(null);
@@ -73,12 +77,16 @@ export function BuildsPlaytestPage({ project }: { project?: Project }) {
                 <td className="mono">{b.git_sha.slice(0, 8)}</td>
                 <td className="mono">{b.overall_score.toFixed(1)} / 100</td>
                 <td>
-                  <span className={`pill ${b.passed ? 'ok' : 'err'}`}>{b.passed ? 'PASS' : 'FAIL'}</span>
+                  <span className={`pill ${b.passed ? 'ok' : 'err'}`}>
+                    <span className="dot" />
+                    {b.passed ? 'PASS' : 'FAIL'}
+                  </span>
                 </td>
                 <td>{b.producer_rating ? `${b.producer_rating} / 5` : '待试玩'}</td>
                 <td>
                   <button
                     className="btn primary"
+                    style={{ height: 30, padding: '0 12px', fontSize: 12.5 }}
                     disabled={!b.web_artifact_id || playMut.isPending}
                     onClick={(e) => {
                       e.stopPropagation();
@@ -86,7 +94,8 @@ export function BuildsPlaytestPage({ project }: { project?: Project }) {
                       playMut.mutate(b.id);
                     }}
                   >
-                    在线试玩
+                    <IconPlay />
+                    <span>在线试玩</span>
                   </button>
                 </td>
               </tr>
@@ -97,18 +106,18 @@ export function BuildsPlaytestPage({ project }: { project?: Project }) {
       </div>
 
       {ticket && (
-        <div className="card" style={{ borderColor: 'var(--mint)' }}>
+        <div className="card" style={{ borderColor: 'var(--accent-border)' }}>
           <div className="card-head">
             <div>
-              <h3>在线试玩（有效期 2 小时）</h3>
-              <p className="muted mono">{ticket.url}</p>
+              <h3>在线试玩（签名有效期 2 小时）</h3>
+              <p className="dim mono">{ticket.url}</p>
             </div>
             <div className="row">
               <a className="btn primary" href={ticket.url} target="_blank" rel="noreferrer">
                 新标签页全屏试玩
               </a>
               <button className="btn" onClick={() => setTicket(null)}>
-                关闭内嵌画面
+                关闭画面
               </button>
             </div>
           </div>
@@ -116,7 +125,7 @@ export function BuildsPlaytestPage({ project }: { project?: Project }) {
             title="Game Web Playtest"
             src={ticket.url}
             sandbox="allow-scripts allow-pointer-lock allow-same-origin"
-            style={{ width: '100%', height: 540, border: '1px solid var(--line)', borderRadius: 10, background: '#07080b' }}
+            style={{ width: '100%', height: 540, border: '1px solid var(--border-strong)', borderRadius: 12, background: '#050507' }}
           />
         </div>
       )}
@@ -126,16 +135,19 @@ export function BuildsPlaytestPage({ project }: { project?: Project }) {
           <div className="card">
             <div className="card-head">
               <h3>构建量化评分卡 · {current.overall_score.toFixed(1)} / 100</h3>
-              <span className={`pill ${current.passed ? 'ok' : 'err'}`}>{current.passed ? 'RRC PASS' : 'NEEDS FIX'}</span>
+              <span className={`pill ${current.passed ? 'ok' : 'err'}`}>
+                <span className="dot" />
+                {current.passed ? 'RRC PASS' : 'NEEDS FIX'}
+              </span>
             </div>
-            <div style={{ display: 'grid', gap: 2 }}>
+            <div className="stack" style={{ gap: 12 }}>
               {Object.entries(current.scorecard?.dimensions || {}).map(([key, dim]) => {
-                const pct = dim.max > 0 ? Math.min(100, Math.max(0, (dim.score / dim.max) * 100)) : 0;
+                const pct = dim.max > 0 ? Math.min(100, (dim.score / dim.max) * 100) : 0;
                 return (
-                  <div key={key} className="score-dim-row">
+                  <div key={key} className="sub-card" style={{ padding: '10px 14px' }}>
                     <div className="row" style={{ justifyContent: 'space-between' }}>
                       <strong className="mono">{key}</strong>
-                      <span className="pill info mono">
+                      <span className="mono" style={{ color: pct >= 90 ? 'var(--emerald)' : 'var(--accent-soft)' }}>
                         {dim.score} / {dim.max}
                       </span>
                     </div>
@@ -149,13 +161,15 @@ export function BuildsPlaytestPage({ project }: { project?: Project }) {
 
             {current.previews?.length ? (
               <div style={{ marginTop: 18 }}>
-                <h4 style={{ marginBottom: 10 }}>多模态产物预览（WebGL 截图 · Blender 四视角 · 音效试听）</h4>
+                <h4 style={{ marginBottom: 10, fontSize: 13.5, color: 'var(--muted)' }}>
+                  多模态产物预览（运行截图 · 3D 四视角 · 音频试听）
+                </h4>
                 <div className="preview-grid">
                   {current.previews.map((pv, i) => (
                     <div key={`${pv.artifact_id}-${i}`} className="preview-card">
                       <div className="row" style={{ justifyContent: 'space-between' }}>
                         <span className="pill">{pv.kind}</span>
-                        <span className="mono muted">{pv.label}</span>
+                        <span className="mono dim">{pv.label}</span>
                       </div>
                       {pv.kind === 'audio' ? (
                         <audio controls style={{ width: '100%' }} src={api.artifactContentUrl(pv.artifact_id)} />
@@ -191,7 +205,7 @@ export function BuildsPlaytestPage({ project }: { project?: Project }) {
                 </select>
               </label>
               <label>
-                结构化反馈（手感、3D 视觉质感、音效响度、UI 清晰度、下轮迭代需求）
+                结构化反馈（手感、视觉质感、音效响度、UI 清晰度、下轮迭代需求）
                 <textarea
                   rows={5}
                   value={notes}

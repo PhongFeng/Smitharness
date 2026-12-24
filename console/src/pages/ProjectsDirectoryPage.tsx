@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api/client';
 import type { Project } from '../api/types';
+import { IconPlus } from '../components/Icons';
 
 export function ProjectsDirectoryPage({ onOpenProject }: { onOpenProject: (p: Project) => void }) {
   const qc = useQueryClient();
@@ -36,10 +37,11 @@ export function ProjectsDirectoryPage({ onOpenProject }: { onOpenProject: (p: Pr
       <div className="page-header">
         <div>
           <h1>游戏项目</h1>
-          <p>每个项目拥有独立的 Git 仓库与持续迭代工作区，点击卡片进入对应游戏的工作台。</p>
+          <p>每款游戏拥有独立 Git 仓库与持续迭代工作区，点击项目卡片进入专属工作台。</p>
         </div>
         <button className="btn primary" onClick={() => setShowCreate(true)}>
-          + 新建游戏项目
+          <IconPlus />
+          <span>新建游戏项目</span>
         </button>
       </div>
 
@@ -49,28 +51,29 @@ export function ProjectsDirectoryPage({ onOpenProject }: { onOpenProject: (p: Pr
             <div key={p.id} className="project-card" onClick={() => onOpenProject(p)}>
               <div className="row" style={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
                 <div>
-                  <h3 style={{ fontSize: 18 }}>{p.name}</h3>
-                  <div className="mono muted" style={{ marginTop: 2 }}>
+                  <h3 style={{ fontFamily: 'var(--display)', fontSize: 18 }}>{p.name}</h3>
+                  <div className="mono dim" style={{ marginTop: 3 }}>
                     {p.slug}
                   </div>
                 </div>
-                <div className="row">
+                <div className="row" style={{ gap: 6 }}>
                   <span className={`pill ${p.bootstrapped ? 'ok' : 'warn'}`}>
+                    <span className="dot" />
                     {p.bootstrapped ? '就绪' : '初始化中'}
                   </span>
                   <span className="pill info">{p.phase}</span>
                 </div>
               </div>
 
-              <p className="muted" style={{ minHeight: 40 }}>
-                {p.description || '暂无简介'}
+              <p className="muted" style={{ minHeight: 42, lineHeight: 1.65 }}>
+                {p.description || '暂无项目简介'}
               </p>
 
               <div className="project-card-foot">
-                <span className="mono muted" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                <span className="mono dim" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {p.repo_url || '本地仓库（未绑定远程）'}
                 </span>
-                <span className="mono" style={{ color: 'var(--mint)', flexShrink: 0 }}>
+                <span className="mono" style={{ color: 'var(--accent-soft)', flexShrink: 0 }}>
                   {p.main_sha ? `main@${p.main_sha.slice(0, 7)}` : '待提交'} →
                 </span>
               </div>
@@ -78,13 +81,14 @@ export function ProjectsDirectoryPage({ onOpenProject }: { onOpenProject: (p: Pr
           ))}
         </div>
       ) : (
-        <div className="card empty-state">
-          <h3>还没有游戏项目</h3>
-          <p className="muted">
+        <div className="card" style={{ textAlign: 'center', padding: 54 }}>
+          <h3 style={{ fontFamily: 'var(--display)', fontSize: 19 }}>还没有游戏项目</h3>
+          <p className="muted" style={{ margin: '8px 0 20px' }}>
             创建第一个游戏项目，算力节点会自动初始化独立 Git 仓库与起步模板。
           </p>
-          <button className="btn primary" style={{ marginTop: 6 }} onClick={() => setShowCreate(true)}>
-            + 新建游戏项目
+          <button className="btn primary" onClick={() => setShowCreate(true)}>
+            <IconPlus />
+            <span>新建游戏项目</span>
           </button>
         </div>
       )}
@@ -95,7 +99,9 @@ export function ProjectsDirectoryPage({ onOpenProject }: { onOpenProject: (p: Pr
             <div className="card-head">
               <div>
                 <h3>新建游戏项目</h3>
-                <p className="muted">创建后将自动派发初始化任务，为该项目建立独立 Git 仓库。</p>
+                <p className="muted" style={{ marginTop: 3 }}>
+                  创建后自动派发初始化任务，为该项目建立独立 Git 仓库。
+                </p>
               </div>
               <button className="btn ghost" onClick={() => setShowCreate(false)} disabled={createMut.isPending}>
                 ✕

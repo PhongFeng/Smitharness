@@ -2,6 +2,16 @@ import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api, getStoredToken, setStoredToken } from './api/client';
 import type { Project } from './api/types';
+import {
+  IconBrain,
+  IconCpu,
+  IconDoc,
+  IconGitBranch,
+  IconGrid,
+  IconLogout,
+  IconPlay,
+  IconSpark,
+} from './components/Icons';
 import { EvolutionPage } from './pages/EvolutionPage';
 import { LoginPage } from './pages/LoginPage';
 import { NodePage } from './pages/NodePage';
@@ -13,6 +23,13 @@ type Route =
   | { scope: 'project'; projectId: string; subTab: ProjectSubTab }
   | { scope: 'evolution' }
   | { scope: 'nodes' };
+
+const SUBTAB_LABELS: Record<ProjectSubTab, string> = {
+  milestones: '里程碑与任务',
+  builds: '构建与试玩',
+  docs: '仓库与文档',
+  memory: '项目记忆与经验',
+};
 
 function parseHash(): Route {
   const raw = window.location.hash.replace(/^#\/?/, '');
@@ -89,119 +106,189 @@ export function App() {
     navigate({ scope: 'projects' });
   }
 
+  if (checkingAuth) {
+    return (
+      <div className="login-shell">
+        <p className="muted">验证会话中...</p>
+      </div>
+    );
+  }
+
+  if (!authenticated) {
+    return (
+      <LoginPage
+        onSignedIn={() => {
+          setAuthenticated(true);
+          navigate({ scope: 'projects' });
+        }}
+      />
+    );
+  }
+
   return (
-    <div className="shell">
-      <header className="topbar">
-        <div className="row">
+    <div className="studio-layout">
+      <aside className="sidebar">
+        <div>
           <a
-            className="brand"
-            href="https://smitharness.agentrib.com/"
-            title="返回 Smitharness 官网首页"
+            className="sidebar-brand"
+            href="#/projects"
+            onClick={(e) => {
+              e.preventDefault();
+              navigate({ scope: 'projects' });
+            }}
           >
-            <img src="/favicon.svg" alt="Smitharness" width={24} height={24} />
+            <img src="/favicon.svg" alt="Smitharness" />
             <span className="brand-name">
               Smith<em>arness</em>
             </span>
           </a>
 
-          {/* Project switcher appears ONLY when inside a single-game workspace */}
-          {authenticated && route.scope === 'project' && activeProject && (
-            <>
-              <span className="crumb-sep">/</span>
-              <select
-                aria-label="切换当前游戏"
-                className="crumb-select"
-                value={activeProject.id}
-                onChange={(e) => {
-                  const v = e.target.value;
-                  if (v === '__all__') {
-                    navigate({ scope: 'projects' });
-                  } else {
-                    navigate({ scope: 'project', projectId: v, subTab: route.subTab });
-                  }
-                }}
+          <div className="nav-group">
+            <div className="nav-section-label">平台全局</div>
+            <button
+              className={`nav-btn ${route.scope === 'projects' ? 'active' : ''}`}
+              onClick={() => navigate({ scope: 'projects' })}
+            >
+              <IconGrid />
+              <span>游戏项目</span>
+            </button>
+            <button
+              className={`nav-btn ${route.scope === 'evolution' ? 'active' : ''}`}
+              onClick={() => navigate({ scope: 'evolution' })}
+            >
+              <IconSpark />
+              <span>进化与评测</span>
+            </button>
+            <button
+              className={`nav-btn ${route.scope === 'nodes' ? 'active' : ''}`}
+              onClick={() => navigate({ scope: 'nodes' })}
+            >
+              <IconCpu />
+              <span>算力节点</span>
+            </button>
+          </div>
+
+          {route.scope === 'project' && activeProject && (
+            <div className="sidebar-project-box">
+              <div className="nav-section-label">当前游戏工作区</div>
+              <div className="sidebar-project-head">
+                <span className="sidebar-project-title" title={activeProject.name}>
+                  {activeProject.name}
+                </span>
+                <span className="pill info" style={{ fontSize: 10.5, padding: '1px 7px' }}>
+                  {activeProject.phase}
+                </span>
+              </div>
+              <button
+                className={`nav-btn ${route.subTab === 'milestones' ? 'active' : ''}`}
+                onClick={() => navigate({ scope: 'project', projectId: activeProject.id, subTab: 'milestones' })}
               >
-                <option value="__all__">← 返回全部游戏项目</option>
-                {projectList.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
-              </select>
-            </>
+                <IconGitBranch />
+                <span>里程碑与任务</span>
+              </button>
+              <button
+                className={`nav-btn ${route.subTab === 'builds' ? 'active' : ''}`}
+                onClick={() => navigate({ scope: 'project', projectId: activeProject.id, subTab: 'builds' })}
+              >
+                <IconPlay />
+                <span>构建与试玩</span>
+              </button>
+              <button
+                className={`nav-btn ${route.subTab === 'docs' ? 'active' : ''}`}
+                onClick={() => navigate({ scope: 'project', projectId: activeProject.id, subTab: 'docs' })}
+              >
+                <IconDoc />
+                <span>仓库与文档</span>
+              </button>
+              <button
+                className={`nav-btn ${route.subTab === 'memory' ? 'active' : ''}`}
+                onClick={() => navigate({ scope: 'project', projectId: activeProject.id, subTab: 'memory' })}
+              >
+                <IconBrain />
+                <span>项目记忆与经验</span>
+              </button>
+            </div>
           )}
         </div>
 
-        {/* Clean Global Top-Level Navigation: strictly 3 global platform domains */}
-        {authenticated && (
-          <nav className="tabs">
-            <button
-              className={`tab ${route.scope === 'projects' || route.scope === 'project' ? 'active' : ''}`}
-              onClick={() => navigate({ scope: 'projects' })}
-            >
-              游戏项目
-            </button>
-            <button
-              className={`tab ${route.scope === 'evolution' ? 'active' : ''}`}
-              onClick={() => navigate({ scope: 'evolution' })}
-            >
-              进化与评测
-            </button>
-            <button
-              className={`tab ${route.scope === 'nodes' ? 'active' : ''}`}
-              onClick={() => navigate({ scope: 'nodes' })}
-            >
-              算力节点
-            </button>
-            <button className="btn" onClick={handleLogout}>
-              退出
-            </button>
-          </nav>
-        )}
-      </header>
+        <div className="sidebar-foot">
+          <a className="nav-btn" href="/">
+            <span>返回官网</span>
+          </a>
+          <button className="nav-btn" onClick={handleLogout}>
+            <IconLogout />
+            <span>退出登录</span>
+          </button>
+        </div>
+      </aside>
 
-      <main className="main">
-        {checkingAuth ? (
-          <div className="login-wrap">
-            <p className="muted">验证会话中...</p>
+      <div className="studio-main">
+        <header className="studio-header">
+          <div className="breadcrumb">
+            {route.scope === 'projects' && <span className="crumb-current">游戏项目</span>}
+            {route.scope === 'evolution' && <span className="crumb-current">进化与评测（全平台）</span>}
+            {route.scope === 'nodes' && <span className="crumb-current">算力节点（全平台）</span>}
+            {route.scope === 'project' && activeProject && (
+              <>
+                <button className="crumb-link" onClick={() => navigate({ scope: 'projects' })}>
+                  游戏项目
+                </button>
+                <span className="crumb-sep">/</span>
+                <select
+                  aria-label="切换当前游戏"
+                  className="crumb-select"
+                  value={activeProject.id}
+                  onChange={(e) =>
+                    navigate({ scope: 'project', projectId: e.target.value, subTab: route.subTab })
+                  }
+                >
+                  {projectList.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+                <span className="crumb-sep">/</span>
+                <span className="crumb-current">{SUBTAB_LABELS[route.subTab]}</span>
+              </>
+            )}
           </div>
-        ) : !authenticated ? (
-          <LoginPage
-            onSignedIn={() => {
-              setAuthenticated(true);
-              navigate({ scope: 'projects' });
-            }}
-          />
-        ) : route.scope === 'projects' ? (
-          <ProjectsDirectoryPage
-            onOpenProject={(p) => navigate({ scope: 'project', projectId: p.id, subTab: 'milestones' })}
-          />
-        ) : route.scope === 'project' ? (
-          activeProject ? (
-            <ProjectWorkspace
-              project={activeProject}
-              subTab={route.subTab}
-              onChangeSubTab={(subTab) => navigate({ scope: 'project', projectId: activeProject.id, subTab })}
-              onBackToDirectory={() => navigate({ scope: 'projects' })}
-              onOpenGlobalEvolution={() => navigate({ scope: 'evolution' })}
+          {route.scope === 'project' && activeProject?.main_sha && (
+            <span className="pill mono">main@{activeProject.main_sha.slice(0, 8)}</span>
+          )}
+        </header>
+
+        <main className="studio-body">
+          {route.scope === 'projects' ? (
+            <ProjectsDirectoryPage
+              onOpenProject={(p) => navigate({ scope: 'project', projectId: p.id, subTab: 'milestones' })}
+            />
+          ) : route.scope === 'project' ? (
+            activeProject ? (
+              <ProjectWorkspace
+                project={activeProject}
+                subTab={route.subTab}
+                onBackToDirectory={() => navigate({ scope: 'projects' })}
+                onOpenGlobalEvolution={() => navigate({ scope: 'evolution' })}
+              />
+            ) : (
+              <div className="card">
+                <p className="muted">正在加载项目，或该项目不存在。</p>
+                <button className="btn" style={{ marginTop: 12 }} onClick={() => navigate({ scope: 'projects' })}>
+                  返回项目列表
+                </button>
+              </div>
+            )
+          ) : route.scope === 'evolution' ? (
+            <EvolutionPage
+              projects={projectList}
+              onOpenProjectMemory={(projectId) => navigate({ scope: 'project', projectId, subTab: 'memory' })}
             />
           ) : (
-            <div className="card">
-              <p className="muted">正在加载项目，或该项目不存在。</p>
-              <button className="btn" style={{ marginTop: 12 }} onClick={() => navigate({ scope: 'projects' })}>
-                返回项目列表
-              </button>
-            </div>
-          )
-        ) : route.scope === 'evolution' ? (
-          <EvolutionPage
-            projects={projectList}
-            onOpenProjectMemory={(projectId) => navigate({ scope: 'project', projectId, subTab: 'memory' })}
-          />
-        ) : (
-          <NodePage />
-        )}
-      </main>
+            <NodePage />
+          )}
+        </main>
+      </div>
     </div>
   );
 }

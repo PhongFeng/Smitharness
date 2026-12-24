@@ -3,897 +3,439 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Smitharness 是 AI 原生、多模态、可进化的游戏开发 Agent。通过控制台调度多种协作 Agent CLI，完成 3D 模型动画、代码音效、UI 与游戏代码，以独立 Git 仓库持续迭代并持续进化。">
-  <meta name="theme-color" content="#08090c">
+  <meta name="description" content="Smitharness 是 AI 原生、多模态、可进化的游戏开发 Agent。通过控制台调度多种协作 Agent CLI，完成模型动画、代码音效、UI 与引擎开发，以独立 Git 仓库持续迭代并持续进化。">
+  <meta name="theme-color" content="#09090b">
   <title>Smitharness · AI 原生、多模态、可进化的游戏开发 Agent</title>
   <link rel="canonical" href="https://smitharness.agentrib.com/">
   <link rel="icon" href="./favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet">
   <style>
     :root {
       color-scheme: dark;
-      --bg: #08090c;
-      --bg-elevated: #0d0f14;
-      --surface: #11141b;
-      --surface-2: #161a23;
-      --surface-hover: #1b202b;
-      --line: rgba(255, 255, 255, 0.08);
-      --line-strong: rgba(255, 255, 255, 0.14);
-      --ink: #f3f5f8;
-      --ink-2: #c5ccd8;
-      --muted: #848f9f;
-      --subtle: #5a6374;
-      --accent: #4be3b8;
-      --accent-hover: #7cf0ce;
-      --accent-soft: rgba(75, 227, 184, 0.09);
-      --accent-line: rgba(75, 227, 184, 0.28);
-      --cyan: #67b7f7;
-      --cyan-soft: rgba(103, 183, 247, 0.09);
-      --amber: #f0b454;
+      --bg: #09090b;
+      --bg-elev: #111114;
+      --bg-elev-2: #18181c;
+      --border: rgba(255, 255, 255, 0.085);
+      --border-strong: rgba(255, 255, 255, 0.16);
+      --ink: #f4f4f5;
+      --muted: #a1a1aa;
+      --dim: #71717a;
+      --accent: #f59e0b;
+      --accent-soft: #fbbf24;
+      --accent-glow: rgba(245, 158, 11, 0.16);
+      --emerald: #34d399;
+      --sky: #38bdf8;
       --max: 1180px;
-      --radius: 14px;
-      --sans: Inter, -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
-      --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      --sans: "Inter", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+      --display: "Space Grotesk", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+      --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
     }
 
-    *, *::before, *::after { box-sizing: border-box; }
-    html { scroll-behavior: smooth; }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; background: var(--bg); }
     body {
       margin: 0;
+      font-family: var(--sans);
       background: var(--bg);
       color: var(--ink);
-      font-family: var(--sans);
-      line-height: 1.6;
+      line-height: 1.65;
       -webkit-font-smoothing: antialiased;
-      text-rendering: optimizeLegibility;
       overflow-x: hidden;
     }
+
+    /* Subtle studio dot grid & ambient top forge glow */
+    .bg-grid {
+      position: fixed; inset: 0; z-index: 0; pointer-events: none;
+      background-image:
+        radial-gradient(ellipse 65% 40% at 50% -10%, rgba(245, 158, 11, 0.13), transparent 65%),
+        radial-gradient(ellipse 45% 30% at 88% 22%, rgba(234, 88, 12, 0.07), transparent 60%),
+        radial-gradient(rgba(255, 255, 255, 0.06) 1px, transparent 1px);
+      background-size: 100% 100%, 100% 100%, 28px 28px;
+      mask-image: linear-gradient(to bottom, rgba(0,0,0,1) 0%, rgba(0,0,0,0.45) 70%, rgba(0,0,0,0.12) 100%);
+    }
+
     a { color: inherit; text-decoration: none; }
     h1, h2, h3, h4, p { margin: 0; }
-    code, pre, .mono { font-family: var(--mono); }
-    .tabular { font-variant-numeric: tabular-nums; }
-
-    /* Ambient grid & spotlight backdrop */
-    .page-glow {
-      position: fixed;
-      inset: 0;
-      pointer-events: none;
-      z-index: 0;
-      background:
-        radial-gradient(ellipse 68% 46% at 50% -10%, rgba(75, 227, 184, 0.09), transparent 62%),
-        radial-gradient(ellipse 46% 36% at 88% 12%, rgba(103, 183, 247, 0.06), transparent 60%);
-    }
-    .grid-bg {
-      position: absolute;
-      inset: 0;
-      pointer-events: none;
-      background-image:
-        linear-gradient(to right, rgba(255, 255, 255, 0.035) 1px, transparent 1px),
-        linear-gradient(to bottom, rgba(255, 255, 255, 0.035) 1px, transparent 1px);
-      background-size: 56px 56px;
-      mask-image: radial-gradient(ellipse 75% 65% at 50% 24%, #000 18%, transparent 78%);
-      -webkit-mask-image: radial-gradient(ellipse 75% 65% at 50% 24%, #000 18%, transparent 78%);
-    }
-
-    .wrap {
-      position: relative;
-      z-index: 1;
-      width: min(var(--max), calc(100% - 48px));
-      margin-inline: auto;
-    }
+    .wrap { position: relative; z-index: 1; width: min(var(--max), calc(100% - 48px)); margin-inline: auto; }
 
     /* Header */
     header {
-      position: sticky;
-      top: 0;
-      z-index: 30;
-      background: rgba(8, 9, 12, 0.78);
-      backdrop-filter: blur(16px);
-      -webkit-backdrop-filter: blur(16px);
-      border-bottom: 1px solid var(--line);
+      position: sticky; top: 0; z-index: 30;
+      background: rgba(9, 9, 11, 0.72);
+      backdrop-filter: blur(18px) saturate(160%);
+      -webkit-backdrop-filter: blur(18px) saturate(160%);
+      border-bottom: 1px solid var(--border);
     }
     .nav {
-      height: 64px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 20px;
+      height: 68px;
+      display: flex; align-items: center; justify-content: space-between; gap: 24px;
     }
     .brand {
-      display: inline-flex;
-      align-items: center;
-      gap: 10px;
-      font-size: 18px;
-      font-weight: 700;
-      letter-spacing: -0.03em;
-      color: var(--ink);
+      display: inline-flex; align-items: center; gap: 11px;
+      font-family: var(--display); font-size: 19px; font-weight: 700; letter-spacing: -0.03em;
     }
-    .brand img { width: 26px; height: 26px; flex: none; }
-    .brand em { font-style: normal; color: var(--accent); }
+    .brand img { width: 28px; height: 28px; flex: none; }
+    .brand-name { display: inline; }
+    .brand-name em {
+      font-style: normal;
+      background: linear-gradient(135deg, #fde68a 0%, #f59e0b 55%, #ea580c 100%);
+      -webkit-background-clip: text; background-clip: text; color: transparent;
+    }
     .nav-links {
-      display: flex;
-      align-items: center;
-      gap: 28px;
-      font-size: 13.5px;
-      font-weight: 500;
-      color: var(--muted);
+      display: flex; align-items: center; gap: 6px;
+      padding: 4px; border-radius: 999px;
+      border: 1px solid var(--border); background: rgba(255, 255, 255, 0.025);
     }
-    .nav-links a { transition: color 0.16s ease; }
-    .nav-links a:hover { color: var(--ink); }
-    .nav-actions {
-      display: flex;
-      align-items: center;
-      gap: 10px;
+    .nav-links a {
+      font-size: 13.5px; font-weight: 500; color: var(--muted);
+      padding: 6px 15px; border-radius: 999px; transition: color .18s, background .18s;
     }
+    .nav-links a:hover { color: var(--ink); background: rgba(255, 255, 255, 0.06); }
 
-    /* Buttons */
-    .btn {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 7px;
-      height: 36px;
-      padding: 0 15px;
-      border-radius: 9px;
-      font-size: 13.5px;
-      font-weight: 600;
-      letter-spacing: -0.01em;
-      border: 1px solid var(--line-strong);
-      background: rgba(255, 255, 255, 0.03);
-      color: var(--ink);
-      transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease, transform 0.16s ease;
-      white-space: nowrap;
-      cursor: pointer;
+    .cta-console {
+      display: inline-flex; align-items: center; gap: 8px;
+      height: 38px; padding: 0 18px; border-radius: 999px;
+      font-size: 13.5px; font-weight: 600; color: #09090b;
+      background: linear-gradient(180deg, #fcd34d 0%, #f59e0b 100%);
+      box-shadow: 0 1px 0 rgba(255,255,255,0.45) inset, 0 8px 24px -6px rgba(245, 158, 11, 0.45);
+      transition: transform .18s, filter .18s, box-shadow .18s;
     }
-    .btn:hover {
-      background: rgba(255, 255, 255, 0.07);
-      border-color: rgba(255, 255, 255, 0.22);
+    .cta-console:hover {
+      filter: brightness(1.06);
+      transform: translateY(-1px);
+      box-shadow: 0 1px 0 rgba(255,255,255,0.55) inset, 0 12px 28px -4px rgba(245, 158, 11, 0.55);
     }
-    .btn.lg { height: 42px; padding: 0 20px; font-size: 14px; border-radius: 10px; }
-    .btn.primary {
-      background: var(--accent);
-      border-color: var(--accent);
-      color: #061813;
-      box-shadow: 0 0 0 1px rgba(75, 227, 184, 0.2), 0 8px 24px -8px rgba(75, 227, 184, 0.45);
-    }
-    .btn.primary:hover {
-      background: var(--accent-hover);
-      border-color: var(--accent-hover);
-    }
-    .btn.icon-btn {
-      width: 36px;
-      padding: 0;
-      color: var(--muted);
-    }
-    .btn.icon-btn:hover { color: var(--ink); }
 
     /* Hero */
-    .hero {
-      position: relative;
-      padding: 76px 0 84px;
-      border-bottom: 1px solid var(--line);
-      overflow: hidden;
-    }
+    .hero { padding: 84px 0 88px; border-bottom: 1px solid var(--border); }
     .hero-grid {
-      display: grid;
-      grid-template-columns: 1.05fr 0.95fr;
-      gap: 48px;
-      align-items: center;
+      display: grid; grid-template-columns: minmax(0, 1.04fr) minmax(0, 0.96fr);
+      gap: 48px; align-items: center;
     }
-    .eyebrow {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      padding: 4px 11px;
-      border-radius: 999px;
-      border: 1px solid var(--accent-line);
-      background: var(--accent-soft);
-      color: var(--accent);
-      font-family: var(--mono);
-      font-size: 11px;
-      font-weight: 600;
-      letter-spacing: 0.06em;
-      text-transform: uppercase;
+    .kicker {
+      display: inline-flex; align-items: center; gap: 9px;
+      padding: 5px 13px 5px 10px; border-radius: 999px;
+      border: 1px solid rgba(245, 158, 11, 0.28);
+      background: rgba(245, 158, 11, 0.07);
+      color: var(--accent-soft); font-size: 12px; font-weight: 600; letter-spacing: 0.04em;
     }
-    .eyebrow-dot {
-      width: 6px;
-      height: 6px;
-      border-radius: 50%;
-      background: var(--accent);
-      box-shadow: 0 0 8px var(--accent);
+    .kicker-dot {
+      width: 7px; height: 7px; border-radius: 50%; background: var(--accent);
+      box-shadow: 0 0 10px var(--accent);
     }
     .hero h1 {
-      margin: 22px 0 20px;
-      font-size: clamp(36px, 4.4vw, 56px);
-      font-weight: 760;
-      line-height: 1.12;
-      letter-spacing: -0.04em;
-      color: var(--ink);
+      font-family: var(--display);
+      font-size: clamp(38px, 4.8vw, 62px);
+      line-height: 1.09; letter-spacing: -0.045em;
+      margin: 22px 0 22px; font-weight: 700;
     }
-    .hero h1 span {
-      display: block;
-      background: linear-gradient(110deg, #ffffff 10%, #4be3b8 68%, #67b7f7 100%);
-      -webkit-background-clip: text;
-      background-clip: text;
-      color: transparent;
+    .hero h1 .grad {
+      display: block; margin-top: 4px;
+      background: linear-gradient(120deg, #ffffff 10%, #fde68a 52%, #f59e0b 96%);
+      -webkit-background-clip: text; background-clip: text; color: transparent;
     }
-    .lead {
-      font-size: 15.5px;
-      line-height: 1.72;
-      color: var(--muted);
-      max-width: 40em;
+    .hero-lead {
+      font-size: 16.5px; color: var(--muted); max-width: 36em; line-height: 1.75;
     }
-    .hero-cta {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 12px;
-      margin-top: 28px;
-    }
-    .meta-strip {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 10px 22px;
-      margin-top: 30px;
-      padding-top: 22px;
-      border-top: 1px solid var(--line);
-      font-size: 12.5px;
-      color: var(--muted);
-    }
-    .meta-item {
-      display: inline-flex;
-      align-items: center;
-      gap: 7px;
-    }
-    .meta-item svg { width: 14px; height: 14px; color: var(--accent); opacity: 0.9; }
-
-    /* Interactive Kernel Loop Panel */
-    .kernel-panel {
-      border: 1px solid var(--line-strong);
-      border-radius: 16px;
-      background: linear-gradient(180deg, #13161f 0%, #0c0e13 100%);
-      box-shadow:
-        inset 0 1px 0 rgba(255, 255, 255, 0.06),
-        0 32px 80px -24px rgba(0, 0, 0, 0.85);
-      overflow: hidden;
-    }
-    .window-bar {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 12px 16px;
-      border-bottom: 1px solid var(--line);
-      background: rgba(255, 255, 255, 0.015);
-      font-family: var(--mono);
-      font-size: 11.5px;
-      color: var(--muted);
-    }
-    .window-dots {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-    }
-    .window-dots i {
-      width: 9px;
-      height: 9px;
-      border-radius: 50%;
-      background: rgba(255, 255, 255, 0.14);
-      display: block;
-    }
-    .window-live {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      color: var(--accent);
-      font-weight: 600;
-    }
-    .window-live::before {
-      content: "";
-      width: 6px;
-      height: 6px;
-      border-radius: 50%;
-      background: var(--accent);
-      box-shadow: 0 0 8px var(--accent);
-    }
-
-    .phase-rail {
-      display: grid;
-      grid-template-columns: repeat(5, 1fr);
-      border-bottom: 1px solid var(--line);
-      background: rgba(0, 0, 0, 0.22);
-    }
-    .phase-btn {
-      appearance: none;
-      border: 0;
-      border-right: 1px solid var(--line);
-      background: transparent;
-      color: var(--muted);
-      padding: 11px 6px;
-      font-family: var(--mono);
-      font-size: 10.5px;
-      font-weight: 600;
-      letter-spacing: 0.04em;
-      cursor: pointer;
-      position: relative;
-      transition: color 0.15s ease, background 0.15s ease;
-    }
-    .phase-btn:last-child { border-right: 0; }
-    .phase-btn:hover { color: var(--ink); background: rgba(255, 255, 255, 0.025); }
-    .phase-btn.active {
-      color: var(--accent);
-      background: var(--accent-soft);
-    }
-    .phase-btn.active::after {
-      content: "";
-      position: absolute;
-      left: 0;
-      right: 0;
-      bottom: -1px;
-      height: 2px;
-      background: var(--accent);
-    }
-
-    .kernel-body {
-      padding: 20px;
-      display: grid;
-      gap: 16px;
-    }
-    .kernel-meta {
-      display: flex;
-      justify-content: space-between;
-      align-items: flex-start;
-      gap: 12px;
-    }
-    .kernel-meta h3 {
-      font-size: 16px;
-      font-weight: 650;
-      letter-spacing: -0.02em;
-    }
-    .kernel-meta p {
-      font-size: 13px;
-      color: var(--muted);
-      margin-top: 4px;
+    .hero-tags {
+      display: flex; flex-wrap: wrap; gap: 8px; margin-top: 30px;
     }
     .tag {
-      display: inline-flex;
-      align-items: center;
-      padding: 2px 9px;
-      border-radius: 999px;
-      font-family: var(--mono);
-      font-size: 11px;
-      font-weight: 600;
-      border: 1px solid var(--line-strong);
-      color: var(--ink-2);
-      white-space: nowrap;
-      flex: none;
+      display: inline-flex; align-items: center; gap: 7px;
+      padding: 6px 12px; border-radius: 8px; font-size: 12.5px; font-weight: 500;
+      color: #d4d4d8; background: rgba(255, 255, 255, 0.03);
+      border: 1px solid var(--border);
     }
-    .tag.accent {
-      border-color: var(--accent-line);
-      background: var(--accent-soft);
-      color: var(--accent);
-    }
-    .tag.cyan {
-      border-color: rgba(103, 183, 247, 0.28);
-      background: var(--cyan-soft);
-      color: var(--cyan);
-    }
-    .terminal {
-      border: 1px solid var(--line);
-      border-radius: 10px;
-      background: #08090c;
-      padding: 14px 16px;
-      font-family: var(--mono);
-      font-size: 12px;
-      line-height: 1.75;
-      color: var(--ink-2);
-      min-height: 136px;
-    }
-    .term-line { display: flex; gap: 10px; }
-    .term-k { color: var(--subtle); flex: none; user-select: none; }
-    .term-ok { color: var(--accent); }
-    .term-info { color: var(--cyan); }
-    .term-warn { color: var(--amber); }
+    .tag i { width: 5px; height: 5px; border-radius: 50%; background: var(--accent); display: inline-block; }
 
-    .kernel-foot {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      padding-top: 12px;
-      border-top: 1px solid var(--line);
-      font-family: var(--mono);
-      font-size: 11.5px;
-      color: var(--subtle);
+    /* Interactive 3D Viewport Hero Card */
+    .viewport-frame {
+      position: relative;
+      border-radius: 20px;
+      background: linear-gradient(180deg, #141418 0%, #0d0d10 100%);
+      border: 1px solid var(--border-strong);
+      box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.08),
+        0 32px 90px -20px rgba(0, 0, 0, 0.85),
+        0 0 80px -25px rgba(245, 158, 11, 0.16);
+      overflow: hidden;
     }
-    .kernel-foot strong { color: var(--ink-2); font-weight: 500; }
+    .vp-bar {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 12px 16px; border-bottom: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.02); font-size: 12px;
+    }
+    .vp-dots { display: inline-flex; gap: 6px; }
+    .vp-dots span { width: 9px; height: 9px; border-radius: 50%; background: rgba(255, 255, 255, 0.14); }
+    .vp-dots span:first-child { background: rgba(245, 158, 11, 0.65); }
+    .vp-title { font-family: var(--mono); color: var(--muted); font-size: 11.5px; }
+    .vp-status {
+      display: inline-flex; align-items: center; gap: 6px;
+      font-family: var(--mono); font-size: 11px; color: var(--emerald);
+    }
+    .vp-status::before {
+      content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--emerald);
+      box-shadow: 0 0 8px var(--emerald);
+    }
+    .vp-stage {
+      position: relative; height: 270px; overflow: hidden;
+      background: radial-gradient(circle at 50% 48%, rgba(245, 158, 11, 0.11) 0%, rgba(9, 9, 11, 0) 68%);
+    }
+    #forge-canvas { width: 100%; height: 100%; display: block; cursor: grab; }
+    #forge-canvas:active { cursor: grabbing; }
+    .vp-hud {
+      position: absolute; left: 14px; top: 12px; pointer-events: none;
+      font-family: var(--mono); font-size: 10.5px; color: var(--dim); line-height: 1.5;
+    }
+    .vp-hud strong { color: var(--muted); font-weight: 500; }
+    .vp-loop {
+      display: grid; grid-template-columns: repeat(5, minmax(0, 1fr));
+      border-top: 1px solid var(--border); background: rgba(9, 9, 11, 0.7);
+    }
+    .vp-step {
+      padding: 13px 10px; border-right: 1px solid var(--border);
+      transition: background .25s;
+    }
+    .vp-step:last-child { border-right: none; }
+    .vp-step .step-idx {
+      font-family: var(--mono); font-size: 10px; color: var(--dim); display: block;
+    }
+    .vp-step strong {
+      display: block; margin-top: 3px; font-size: 12px; font-weight: 600; color: var(--ink);
+    }
+    .vp-step span {
+      display: block; margin-top: 2px; font-size: 11px; color: var(--dim);
+    }
+    .vp-step.active {
+      background: linear-gradient(180deg, rgba(245, 158, 11, 0.12), rgba(245, 158, 11, 0.02));
+    }
+    .vp-step.active .step-idx { color: var(--accent-soft); }
+    .vp-step.active strong { color: #fef3c7; }
 
     /* Sections */
-    section.block {
-      padding: 88px 0;
-      border-bottom: 1px solid var(--line);
+    section.block { padding: 92px 0; border-bottom: 1px solid var(--border); scroll-margin-top: 64px; }
+    .sec-head { max-width: 680px; margin-bottom: 44px; }
+    .sec-label {
+      font-family: var(--mono); font-size: 12px; font-weight: 600;
+      color: var(--accent-soft); letter-spacing: 0.1em; text-transform: uppercase;
     }
-    .section-head {
-      max-width: 680px;
-      margin-bottom: 40px;
+    .sec-head h2 {
+      font-family: var(--display); font-size: clamp(28px, 3.4vw, 42px);
+      line-height: 1.16; letter-spacing: -0.035em; margin: 12px 0 14px;
     }
-    .section-kicker {
-      font-family: var(--mono);
-      font-size: 11.5px;
-      font-weight: 600;
-      letter-spacing: 0.08em;
-      text-transform: uppercase;
-      color: var(--accent);
-      margin-bottom: 10px;
-    }
-    .section-head h2 {
-      font-size: clamp(26px, 3vw, 38px);
-      font-weight: 720;
-      letter-spacing: -0.035em;
-      line-height: 1.2;
-      margin-bottom: 12px;
-    }
-    .section-head p {
-      font-size: 15px;
-      color: var(--muted);
-      line-height: 1.7;
-    }
+    .sec-head p { color: var(--muted); font-size: 15.5px; }
 
     /* Bento Grid */
     .bento {
-      display: grid;
-      grid-template-columns: repeat(12, minmax(0, 1fr));
-      gap: 16px;
+      display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 16px;
     }
     .bento-card {
-      grid-column: span 6;
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
-      gap: 20px;
-      padding: 28px;
-      border-radius: 16px;
-      border: 1px solid var(--line);
-      background: linear-gradient(180deg, var(--surface) 0%, var(--bg-elevated) 100%);
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
-      transition: border-color 0.2s ease, background 0.2s ease;
+      position: relative; overflow: hidden;
+      border-radius: 18px; padding: 28px;
+      background: linear-gradient(180deg, rgba(24, 24, 28, 0.72) 0%, rgba(15, 15, 18, 0.92) 100%);
+      border: 1px solid var(--border);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+      transition: border-color .22s, transform .22s;
+      display: flex; flex-direction: column; justify-content: space-between; gap: 22px;
     }
-    .bento-card:hover { border-color: var(--line-strong); }
-    .bento-card.wide {
-      grid-column: span 12;
-      display: grid;
-      grid-template-columns: 1fr 1.05fr;
-      align-items: center;
-      gap: 32px;
+    .bento-card:hover { border-color: rgba(245, 158, 11, 0.35); transform: translateY(-2px); }
+    .span-7 { grid-column: span 7; }
+    .span-5 { grid-column: span 5; }
+    .span-6 { grid-column: span 6; }
+    .span-4 { grid-column: span 4; }
+    .bento-tag {
+      font-family: var(--mono); font-size: 11.5px; font-weight: 600;
+      color: var(--accent-soft); letter-spacing: 0.04em;
     }
-    .card-kicker {
-      font-family: var(--mono);
-      font-size: 11px;
-      font-weight: 600;
-      letter-spacing: 0.07em;
-      text-transform: uppercase;
-      color: var(--accent);
+    .bento-card h3 { font-family: var(--display); font-size: 21px; letter-spacing: -0.025em; margin: 8px 0 10px; }
+    .bento-card p { font-size: 14px; color: var(--muted); line-height: 1.7; }
+    .code-chip {
+      display: inline-flex; align-items: center; gap: 8px; width: fit-content;
+      padding: 6px 11px; border-radius: 8px;
+      background: rgba(9, 9, 11, 0.85); border: 1px solid var(--border);
+      font-family: var(--mono); font-size: 11.5px; color: #d4d4d8;
     }
-    .bento-card h3 {
-      font-size: 21px;
-      font-weight: 680;
-      letter-spacing: -0.025em;
-      margin: 8px 0 10px;
-    }
-    .bento-card p {
-      font-size: 14px;
-      color: var(--muted);
-      line-height: 1.68;
-    }
-    .bento-card p code {
-      font-size: 12px;
-      padding: 1px 6px;
-      border-radius: 5px;
-      background: rgba(255, 255, 255, 0.05);
-      border: 1px solid var(--line);
-      color: var(--ink-2);
-    }
-    .path-chip {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      margin-top: 16px;
-      padding: 6px 11px;
-      border-radius: 8px;
-      background: #08090c;
-      border: 1px solid var(--line);
-      font-family: var(--mono);
-      font-size: 11.5px;
-      color: var(--cyan);
-    }
+    .code-chip b { color: var(--accent-soft); font-weight: 600; }
 
-    /* Visual mockups inside bento */
+    /* Mini Visual Illustrations inside Bento cards */
     .visual-box {
-      border: 1px solid var(--line);
-      border-radius: 12px;
-      background: #090b0f;
-      padding: 18px;
+      border-radius: 12px; border: 1px solid var(--border);
+      background: #09090b; padding: 14px 16px;
+    }
+    .node-chain {
+      display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+      font-family: var(--mono); font-size: 11.5px;
+    }
+    .node-pill {
+      padding: 5px 10px; border-radius: 7px; border: 1px solid var(--border-strong);
+      background: #141418; color: var(--ink);
+    }
+    .node-pill.hi { border-color: rgba(245, 158, 11, 0.45); color: #fde68a; background: rgba(245, 158, 11, 0.08); }
+    .node-arrow { color: var(--dim); }
+
+    .wave-bars {
+      display: flex; align-items: flex-end; gap: 4px; height: 48px; padding: 4px 2px;
+    }
+    .wave-bars span {
+      flex: 1; border-radius: 3px;
+      background: linear-gradient(180deg, #fbbf24 0%, rgba(245, 158, 11, 0.25) 100%);
+    }
+
+    .git-lane { display: grid; gap: 8px; font-family: var(--mono); font-size: 11.5px; }
+    .git-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 7px 10px; border-radius: 8px; background: #121216; border: 1px solid var(--border);
+    }
+    .git-row .ok { color: var(--emerald); }
+    .git-row .amber { color: var(--accent-soft); }
+
+    /* Architecture 3-tier */
+    .arch-grid {
+      display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px;
       position: relative;
-      overflow: hidden;
     }
-    .pbr-stage {
-      display: grid;
-      grid-template-columns: 1.15fr 0.85fr;
-      gap: 16px;
-      align-items: center;
+    .arch-card {
+      border-radius: 18px; padding: 28px;
+      background: var(--bg-elev); border: 1px solid var(--border);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+      display: grid; gap: 14px; align-content: start;
     }
-    .pbr-svg {
-      width: 100%;
-      height: 168px;
-      display: block;
-      border-radius: 9px;
-      background:
-        radial-gradient(circle at 50% 48%, rgba(75, 227, 184, 0.12), transparent 62%),
-        linear-gradient(to right, rgba(255, 255, 255, 0.03) 1px, transparent 1px),
-        linear-gradient(to bottom, rgba(255, 255, 255, 0.03) 1px, transparent 1px);
-      background-size: 100% 100%, 20px 20px, 20px 20px;
-      border: 1px solid var(--line);
+    .arch-num {
+      display: inline-flex; align-items: center; justify-content: center;
+      width: 34px; height: 34px; border-radius: 10px;
+      font-family: var(--mono); font-size: 13px; font-weight: 600;
+      color: var(--accent-soft); background: var(--accent-glow);
+      border: 1px solid rgba(245, 158, 11, 0.3);
     }
-    .check-list {
-      display: grid;
-      gap: 9px;
-      font-family: var(--mono);
-      font-size: 11.5px;
+    .arch-card h3 { font-family: var(--display); font-size: 20px; letter-spacing: -0.02em; }
+    .arch-card p { font-size: 14px; color: var(--muted); }
+    .arch-list {
+      list-style: none; margin: 4px 0 0; padding: 14px 0 0; border-top: 1px solid var(--border);
+      display: grid; gap: 7px; font-size: 13px; color: #d4d4d8;
     }
-    .check-row {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      padding: 8px 10px;
-      border-radius: 8px;
-      border: 1px solid var(--line);
-      background: rgba(255, 255, 255, 0.015);
-      color: var(--ink-2);
-    }
-    .check-row span:last-child { color: var(--accent); font-weight: 600; }
+    .arch-list li::before { content: "— "; color: var(--accent); font-family: var(--mono); }
 
-    /* Waveform */
-    .wave {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 4px;
-      height: 76px;
-      padding: 0 6px;
-    }
-    .wave i {
-      flex: 1;
-      border-radius: 999px;
-      background: linear-gradient(180deg, var(--accent), rgba(103, 183, 247, 0.5));
-      opacity: 0.85;
-    }
-    .meter-row {
-      display: flex;
-      justify-content: space-between;
-      gap: 12px;
-      margin-top: 12px;
-      padding-top: 12px;
-      border-top: 1px solid var(--line);
-      font-family: var(--mono);
-      font-size: 11.5px;
-      color: var(--muted);
-    }
-    .meter-row strong { color: var(--accent); }
-
-    /* Playtest browser mock */
-    .browser-top {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding-bottom: 10px;
-      margin-bottom: 12px;
-      border-bottom: 1px solid var(--line);
-      font-family: var(--mono);
-      font-size: 11px;
-      color: var(--subtle);
-    }
-    .browser-body {
-      height: 68px;
-      border-radius: 8px;
-      border: 1px dashed rgba(75, 227, 184, 0.28);
-      background:
-        radial-gradient(circle at 30% 50%, rgba(75, 227, 184, 0.14), transparent 55%),
-        radial-gradient(circle at 75% 40%, rgba(103, 183, 247, 0.12), transparent 55%),
-        rgba(255, 255, 255, 0.015);
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 0 16px;
-      font-family: var(--mono);
-      font-size: 11.5px;
-    }
-
-    /* Architecture */
-    .arch-wrap {
-      display: grid;
-      gap: 16px;
-    }
-    .arch-row {
-      display: grid;
-      grid-template-columns: 1fr 34px 1fr 34px 1fr;
-      gap: 10px;
-      align-items: stretch;
-    }
-    .arch-node {
-      padding: 24px;
-      border-radius: 14px;
-      border: 1px solid var(--line);
-      background: var(--surface);
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
-    }
-    .arch-idx {
-      font-family: var(--mono);
-      font-size: 11px;
-      color: var(--accent);
-      font-weight: 600;
-      letter-spacing: 0.06em;
-    }
-    .arch-node h3 { font-size: 17px; font-weight: 660; letter-spacing: -0.02em; }
-    .arch-node p { font-size: 13.5px; color: var(--muted); line-height: 1.65; }
-    .arch-node .stack-note {
-      margin-top: auto;
-      padding-top: 12px;
-      font-family: var(--mono);
-      font-size: 11.5px;
-      color: var(--subtle);
-    }
-    .arch-conn {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      color: var(--accent);
-      opacity: 0.7;
-      font-family: var(--mono);
-      font-size: 18px;
-    }
-    .git-bar {
-      padding: 16px 22px;
-      border-radius: 12px;
-      border: 1px solid var(--line);
-      background: linear-gradient(90deg, rgba(75, 227, 184, 0.05), rgba(17, 20, 27, 0.9) 35%, rgba(103, 183, 247, 0.05));
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 16px;
-      flex-wrap: wrap;
-      font-size: 13px;
-      color: var(--ink-2);
-    }
-    .git-bar strong { color: var(--ink); }
-    .git-bar code {
-      font-size: 11.5px;
-      color: var(--accent);
-      padding: 3px 8px;
-      border-radius: 6px;
-      background: #08090c;
-      border: 1px solid var(--line);
-    }
-
-    /* Evolution */
-    .evo-grid {
-      display: grid;
-      grid-template-columns: 1.05fr 0.95fr;
-      gap: 16px;
-    }
+    /* Evolution visual mockups */
     .diff-box {
-      border: 1px solid var(--line);
-      border-radius: 10px;
-      background: #08090c;
-      padding: 14px 16px;
-      font-family: var(--mono);
-      font-size: 12px;
-      line-height: 1.75;
-      overflow-x: auto;
-      margin-top: 16px;
+      font-family: var(--mono); font-size: 12px; line-height: 1.65;
+      background: #09090b; border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px;
     }
-    .diff-h { color: var(--subtle); }
-    .diff-del { color: #f26c7d; background: rgba(242, 108, 125, 0.08); display: block; margin: 0 -16px; padding: 0 16px; }
-    .diff-add { color: var(--accent); background: rgba(75, 227, 184, 0.08); display: block; margin: 0 -16px; padding: 0 16px; }
+    .diff-add { color: var(--emerald); display: block; }
+    .diff-meta { color: var(--dim); display: block; margin-bottom: 6px; }
 
-    .score-head {
-      display: flex;
-      align-items: baseline;
-      justify-content: space-between;
-      margin-top: 16px;
-      padding-bottom: 14px;
-      border-bottom: 1px solid var(--line);
-    }
-    .score-total {
-      font-family: var(--mono);
-      font-size: 38px;
-      font-weight: 700;
-      letter-spacing: -0.04em;
-      color: var(--ink);
-    }
-    .score-total small { font-size: 15px; color: var(--subtle); font-weight: 500; }
-    .score-bars {
-      display: grid;
-      gap: 12px;
-      margin-top: 16px;
-    }
-    .s-row { display: grid; gap: 6px; }
-    .s-label {
-      display: flex;
-      justify-content: space-between;
-      font-family: var(--mono);
-      font-size: 12px;
-      color: var(--ink-2);
-    }
-    .s-label span:last-child { color: var(--muted); }
-    .s-track {
-      height: 6px;
-      border-radius: 999px;
-      background: rgba(255, 255, 255, 0.06);
-      overflow: hidden;
-    }
-    .s-fill {
-      height: 100%;
-      border-radius: 999px;
-      background: linear-gradient(90deg, var(--accent), var(--cyan));
-    }
-
-    /* CTA Footer Band */
-    .cta-band {
-      padding: 68px 0;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 24px;
-      flex-wrap: wrap;
-    }
-    .cta-band h2 {
-      font-size: clamp(22px, 2.5vw, 30px);
-      font-weight: 700;
-      letter-spacing: -0.03em;
-    }
-    .cta-band p { color: var(--muted); font-size: 14.5px; margin-top: 6px; }
+    .score-rows { display: grid; gap: 10px; }
+    .score-item { display: grid; gap: 5px; font-size: 12.5px; }
+    .score-top { display: flex; justify-content: space-between; font-family: var(--mono); color: #d4d4d8; }
+    .score-bar { height: 6px; border-radius: 999px; background: rgba(255,255,255,0.07); overflow: hidden; }
+    .score-fill { height: 100%; border-radius: 999px; background: linear-gradient(90deg, #f59e0b, #34d399); }
 
     /* Footer */
-    footer {
-      border-top: 1px solid var(--line);
-      padding: 28px 0 40px;
-      font-size: 13px;
-      color: var(--muted);
-    }
+    footer { padding: 38px 0 48px; }
     .foot-row {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 16px;
+      display: flex; justify-content: space-between; align-items: center;
+      flex-wrap: wrap; gap: 16px; color: var(--muted); font-size: 13.5px;
     }
-    .foot-links {
-      display: flex;
-      align-items: center;
-      gap: 18px;
+    .foot-brand { display: inline-flex; align-items: center; gap: 10px; color: var(--ink); font-weight: 600; }
+    .foot-brand img { width: 20px; height: 20px; }
+    .foot-github {
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 7px 14px; border-radius: 999px;
+      border: 1px solid var(--border-strong); background: var(--bg-elev);
+      color: var(--ink); font-size: 13px; font-weight: 500;
+      transition: border-color .18s, color .18s, background .18s;
     }
-    .foot-links a:hover { color: var(--ink); }
+    .foot-github:hover { border-color: var(--accent); color: var(--accent-soft); background: rgba(245, 158, 11, 0.06); }
 
     @media (max-width: 960px) {
-      .hero-grid,
-      .bento-card.wide,
-      .pbr-stage,
-      .evo-grid,
-      .arch-row {
-        grid-template-columns: 1fr;
-      }
-      .bento-card,
-      .bento-card.wide {
-        grid-column: span 12;
-      }
-      .arch-conn { transform: rotate(90deg); height: 22px; }
+      .hero-grid, .arch-grid { grid-template-columns: 1fr; }
+      .span-7, .span-5, .span-6, .span-4 { grid-column: span 12; }
+      .vp-loop { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .nav-links { display: none; }
-      .hero { padding: 56px 0 64px; }
-      section.block { padding: 64px 0; }
-    }
-
-    @media (max-width: 520px) {
-      .wrap { width: calc(100% - 32px); }
-      .phase-rail { grid-template-columns: repeat(5, minmax(0, 1fr)); }
-      .phase-btn { font-size: 9.5px; padding: 10px 2px; }
-    }
-
-    @media (prefers-reduced-motion: reduce) {
-      html { scroll-behavior: auto; }
-      * { transition: none !important; }
     }
   </style>
 </head>
 <body>
-  <div class="page-glow" aria-hidden="true"></div>
+  <div class="bg-grid" aria-hidden="true"></div>
 
   <header>
     <div class="wrap nav">
       <a class="brand" href="#top">
-        <img src="./favicon.svg" alt="Smitharness" width="26" height="26">
-        <span>Smith<em>arness</em></span>
+        <img src="./favicon.svg" alt="Smitharness">
+        <span class="brand-name">Smith<em>arness</em></span>
       </a>
       <nav class="nav-links" aria-label="主导航">
         <a href="#pipeline">制作管线</a>
         <a href="#architecture">系统架构</a>
         <a href="#evolution">可进化机制</a>
       </nav>
-      <div class="nav-actions">
-        <a class="btn icon-btn" href="https://github.com/PhongFeng/Smitharness" target="_blank" rel="noreferrer" aria-label="GitHub 仓库" title="GitHub">
-          <svg width="17" height="17" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
-            <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/>
-          </svg>
-        </a>
-        <a class="btn primary" href="/console/">进入控制台 →</a>
-      </div>
+      <a class="cta-console" href="/console/">控制台</a>
     </div>
   </header>
 
   <main id="top">
     <section class="hero">
-      <div class="grid-bg" aria-hidden="true"></div>
       <div class="wrap hero-grid">
         <div>
-          <div class="eyebrow">
-            <span class="eyebrow-dot"></span>
-            AI-Native · Multimodal · Evolvable
+          <div class="kicker">
+            <span class="kicker-dot"></span>
+            AI-NATIVE · MULTIMODAL · EVOLVABLE
           </div>
           <h1>
-            面向真实研发流程的
-            <span>游戏开发 Agent 工作台</span>
+            AI 原生、多模态、
+            <span class="grad">可进化的游戏开发 Agent</span>
           </h1>
-          <p class="lead">
-            Smitharness 以极简内核驱动多模态游戏生产：为每款游戏维护独立 Git 仓库，在隔离 Worktree 中调度外部协作 Agent CLI 完成 3D 建模动画、代码音效、UI 与引擎代码，经确定性 Harness 校验自动合并，并以量化评分卡持续进化。
+          <p class="hero-lead">
+            Smitharness 部署在算力节点上，以极简 AI 原生内核驱动真实游戏工作室迭代流程：为每款游戏维护独立 Git 仓库，协同多种外部 Agent CLI，串联建模动画、代码音效、UI 与引擎开发，并通过确定性验证门禁与经验沉淀持续进化。
           </p>
-          <div class="hero-cta">
-            <a class="btn primary lg" href="/console/">打开制作人控制台</a>
-            <a class="btn lg" href="#architecture">查看系统架构</a>
-          </div>
-          <div class="meta-strip">
-            <span class="meta-item">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
-              独立 Git 仓库与合并队列
-            </span>
-            <span class="meta-item">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 7h-9"/><path d="M14 17H5"/><circle cx="17" cy="17" r="3"/><circle cx="7" cy="7" r="3"/></svg>
-              Codex &amp; Qoder CN 双引擎
-            </span>
-            <span class="meta-item">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
-              量化 Scorecard 与技能进化
-            </span>
+          <div class="hero-tags">
+            <span class="tag"><i></i>极简 AI 原生内核</span>
+            <span class="tag"><i></i>可扩展多 Agent CLI</span>
+            <span class="tag"><i></i>Blender MCP &amp; PBR 动画</span>
+            <span class="tag"><i></i>代码音效 &amp; UI 管线</span>
+            <span class="tag"><i></i>独立 Git 持续迭代</span>
           </div>
         </div>
 
-        <div class="kernel-panel" aria-label="Agent 内核循环交互预览">
-          <div class="window-bar">
-            <span class="window-dots" aria-hidden="true"><i></i><i></i><i></i></span>
-            <span>kernel.loop · main</span>
-            <span class="window-live">TRACE ACTIVE</span>
+        <div class="viewport-frame">
+          <div class="vp-bar">
+            <div class="vp-dots"><span></span><span></span><span></span></div>
+            <span class="vp-title">smitharness://spatial-kernel-viewport</span>
+            <span class="vp-status">KERNEL READY</span>
           </div>
-
-          <div class="phase-rail" role="tablist" aria-label="Agent 执行阶段">
-            <button class="phase-btn active" role="tab" aria-selected="true" data-phase="observe">OBSERVE</button>
-            <button class="phase-btn" role="tab" aria-selected="false" data-phase="plan">PLAN</button>
-            <button class="phase-btn" role="tab" aria-selected="false" data-phase="delegate">DELEGATE</button>
-            <button class="phase-btn" role="tab" aria-selected="false" data-phase="verify">VERIFY</button>
-            <button class="phase-btn" role="tab" aria-selected="false" data-phase="reflect">REFLECT</button>
-          </div>
-
-          <div class="kernel-body">
-            <div class="kernel-meta">
-              <div>
-                <h3 id="kp-title">读取游戏仓现状与长期记忆</h3>
-                <p id="kp-desc">同步 GDD、技术架构、资源清单与 .smitharness/memory.md，构建精准上下文。</p>
-              </div>
-              <span id="kp-badge" class="tag accent">Git Main</span>
+          <div class="vp-stage">
+            <canvas id="forge-canvas" aria-label="交互式 3D 空间视口"></canvas>
+            <div class="vp-hud">
+              <div><strong>PERSP</strong> · 3D FORGE VIEWPORT</div>
+              <div id="vp-coords">ROT X 0.42 · Y 0.78 · DRAG TO ORBIT</div>
             </div>
-
-            <div id="kp-terminal" class="terminal"></div>
-
-            <div class="kernel-foot">
-              <span>artifact: <strong id="kp-artifact">.smitharness/memory.md</strong></span>
-              <span class="tabular" id="kp-step">01 / 05</span>
+          </div>
+          <div class="vp-loop" id="vp-loop">
+            <div class="vp-step active" data-idx="0">
+              <span class="step-idx">01</span>
+              <strong>Observe</strong>
+              <span>仓库与记忆</span>
+            </div>
+            <div class="vp-step" data-idx="1">
+              <span class="step-idx">02</span>
+              <strong>Plan</strong>
+              <span>里程碑草案</span>
+            </div>
+            <div class="vp-step" data-idx="2">
+              <span class="step-idx">03</span>
+              <strong>Delegate</strong>
+              <span>多 CLI 协同</span>
+            </div>
+            <div class="vp-step" data-idx="3">
+              <span class="step-idx">04</span>
+              <strong>Verify</strong>
+              <span>门禁与合并</span>
+            </div>
+            <div class="vp-step" data-idx="4">
+              <span class="step-idx">05</span>
+              <strong>Reflect</strong>
+              <span>技能进化</span>
             </div>
           </div>
         </div>
@@ -902,97 +444,71 @@
 
     <section id="pipeline" class="block">
       <div class="wrap">
-        <div class="section-head">
-          <div class="section-kicker">Production Pipeline</div>
-          <h2>端到端资产生成与确定性质量门禁</h2>
-          <p>告别一次性黑盒 Demo：模型、动画、音效、UI 与引擎代码全部沉淀为可复现脚本，由确定性 Harness 工具校验后合入主分支，不依赖 Agent 口头承诺。</p>
+        <div class="sec-head">
+          <div class="sec-label">Production Pipeline</div>
+          <h2>制作管线：从资产到可试玩构建的确定性闭环</h2>
+          <p>拒绝一次性瀑布式 Demo。所有模型、骨骼动画、音效、UI 与引擎工程全部沉淀为可复现脚本，纳入每款游戏独立的 Git 仓库持续迭代，并面向多引擎演进。</p>
         </div>
 
         <div class="bento">
-          <article class="bento-card wide">
+          <article class="bento-card span-7">
             <div>
-              <div class="card-kicker">3D Art &amp; Animation</div>
-              <h3>Blender PBR 自动化建模管线</h3>
-              <p>
-                Agent 编写可复现的 Blender <code>bpy</code> 脚本完成建模、UV 展开、PBR Metallic-Roughness 材质与动画，无头导出 <code>.glb</code>，自动校验面数预算、法线与材质规范，并渲染四视角预览图供制作人验收。
-              </p>
-              <div class="path-chip">art/blender/*.py <span>→</span> art/exports/*.glb</div>
+              <div class="bento-tag">01 · 3D ART, RIGGING &amp; ANIMATION</div>
+              <h3>Blender MCP 与 PBR 骨骼动画管线</h3>
+              <p>协作 Agent 通过专业技能集与 Blender MCP 交互式完成建模、UV 展开、PBR 材质、骨骼绑定与动画制作，并结合视口截图视觉自检；最终导出标准 <code>.glb</code> 与可复现 <code>bpy</code> 脚本入库，由确定性门禁校验面数、材质与四视角预览。</p>
             </div>
-            <div class="visual-box pbr-stage">
-              <svg class="pbr-svg" viewBox="0 0 260 168" fill="none" aria-hidden="true">
-                <g transform="translate(130 84)">
-                  <polygon points="0,-54 48,-27 48,27 0,54 -48,27 -48,-27" stroke="#4be3b8" stroke-width="1.8" fill="rgba(75,227,184,0.06)"/>
-                  <line x1="0" y1="-54" x2="0" y2="0" stroke="#4be3b8" stroke-width="1.3" stroke-dasharray="3 3"/>
-                  <line x1="0" y1="0" x2="48" y2="-27" stroke="#4be3b8" stroke-width="1.3"/>
-                  <line x1="0" y1="0" x2="-48" y2="-27" stroke="#4be3b8" stroke-width="1.3"/>
-                  <line x1="0" y1="0" x2="0" y2="54" stroke="#67b7f7" stroke-width="1.3" opacity="0.7"/>
-                  <polygon points="0,-24 21,-12 21,12 0,24 -21,12 -21,-12" stroke="#67b7f7" stroke-width="1.2" opacity="0.8"/>
-                  <circle cx="0" cy="0" r="4" fill="#4be3b8"/>
-                </g>
-                <text x="12" y="20" fill="#5a6374" font-family="ui-monospace, monospace" font-size="10">ORTHO · PBR CHECK</text>
-                <text x="12" y="156" fill="#4be3b8" font-family="ui-monospace, monospace" font-size="10">TRIS 2,418 / 8,000</text>
-              </svg>
-              <div class="check-list">
-                <div class="check-row"><span>UV / Manifold</span><span>PASS</span></div>
-                <div class="check-row"><span>Metallic-Roughness</span><span>PASS</span></div>
-                <div class="check-row"><span>Polycount Budget</span><span>30.2%</span></div>
-                <div class="check-row"><span>4-View Renders</span><span>4 / 4</span></div>
+            <div class="visual-box">
+              <div class="node-chain">
+                <span class="node-pill hi">blender-director</span>
+                <span class="node-arrow">→</span>
+                <span class="node-pill">Mesh + UV</span>
+                <span class="node-arrow">→</span>
+                <span class="node-pill">PBR Shader</span>
+                <span class="node-arrow">→</span>
+                <span class="node-pill">Armature &amp; NLA</span>
+                <span class="node-arrow">→</span>
+                <span class="node-pill hi">GLB + 4-View Gate</span>
               </div>
             </div>
           </article>
 
-          <article class="bento-card">
+          <article class="bento-card span-5">
             <div>
-              <div class="card-kicker">Procedural Audio</div>
-              <h3>代码生成音效与响度校验</h3>
-              <p>
-                通过 Python DSP 确定性合成交互音效与循环环境音，导出标准音频资产并自动执行零削波、非静音与 LUFS 响度门禁检测。
-              </p>
-              <div class="path-chip">audio/scripts/*.py <span>→</span> audio/exports/*.wav</div>
+              <div class="bento-tag">02 · PROCEDURAL AUDIO</div>
+              <h3>代码生成音效与 DSP 响度门禁</h3>
+              <p>用确定性 Python DSP 合成交互音效与循环环境音，输出标准音频资产；自动执行零削波（&lt; -0.3 dBFS）与非静音响度检测，拒绝残缺或爆音素材。</p>
             </div>
             <div class="visual-box">
-              <div class="wave" aria-hidden="true">
-                <i style="height:22%"></i><i style="height:40%"></i><i style="height:66%"></i><i style="height:36%"></i>
-                <i style="height:82%"></i><i style="height:54%"></i><i style="height:96%"></i><i style="height:62%"></i>
-                <i style="height:46%"></i><i style="height:78%"></i><i style="height:92%"></i><i style="height:50%"></i>
-                <i style="height:38%"></i><i style="height:70%"></i><i style="height:86%"></i><i style="height:44%"></i>
-                <i style="height:28%"></i><i style="height:58%"></i><i style="height:72%"></i><i style="height:34%"></i>
-                <i style="height:20%"></i>
+              <div class="wave-bars" aria-hidden="true">
+                <span style="height:26%"></span><span style="height:54%"></span><span style="height:82%"></span>
+                <span style="height:64%"></span><span style="height:92%"></span><span style="height:70%"></span>
+                <span style="height:45%"></span><span style="height:78%"></span><span style="height:96%"></span>
+                <span style="height:60%"></span><span style="height:38%"></span><span style="height:66%"></span>
+                <span style="height:84%"></span><span style="height:52%"></span><span style="height:32%"></span>
+                <span style="height:48%"></span><span style="height:74%"></span><span style="height:40%"></span>
               </div>
-              <div class="meter-row tabular">
-                <span>LUFS <strong>-16.2 dB</strong></span>
-                <span>TRUE PEAK <strong>-1.4 dBTP</strong></span>
-                <span>CLIP <strong>0</strong></span>
-              </div>
+              <div class="code-chip" style="margin-top:10px"><b>DSP GATE</b> · 44.1kHz · Peak -1.8 dBFS · PASS</div>
             </div>
           </article>
 
-          <article class="bento-card">
+          <article class="bento-card span-6">
             <div>
-              <div class="card-kicker">Engine &amp; Playable Build</div>
-              <h3>UI 生成与 WebGL 在线试玩</h3>
-              <p>
-                当前优先适配 Godot 3D WebGL 流程（架构支持扩展更多引擎），内置 HUD、暂停与自动化测试，每次里程碑导出构建并由无头浏览器验证。
-              </p>
-              <div class="path-chip">game/ <span>→</span> WebGL Playable Build</div>
+              <div class="bento-tag">03 · UI &amp; PLAYABLE BUILD</div>
+              <h3>响应式 UI 生成与浏览器在线试玩</h3>
+              <p>新项目从标准化起步模板初始化，内置菜单、HUD、暂停、设置、存档与自动化测试。当前默认优先输出 WebGL 在线可试玩构建（后续可扩展至多引擎与多平台），每次里程碑经无头浏览器实测启动与截图校验。</p>
             </div>
-            <div class="visual-box">
-              <div class="browser-top">
-                <span>play.smitharness.local/ticket</span>
-                <span style="color:var(--accent)">● 60 FPS</span>
-              </div>
-              <div class="browser-body">
-                <div>
-                  <div style="color:var(--ink)">Godot 3D · WebGL2</div>
-                  <div style="color:var(--muted);font-size:10.5px;margin-top:2px">headless chrome smoke passed</div>
-                </div>
-                <span class="tag accent">RRC PASS</span>
-              </div>
-              <div class="meter-row tabular">
-                <span>ERRORS <strong>0</strong></span>
-                <span>BOOT <strong>1.8s</strong></span>
-                <span>SIGNED <strong>2h TTL</strong></span>
-              </div>
+            <div class="code-chip"><b>PLAYABLE</b> · Headless Tests → WebGL Export → Chrome QA</div>
+          </article>
+
+          <article class="bento-card span-6">
+            <div>
+              <div class="bento-tag">04 · PER-GAME GIT &amp; MERGE QUEUE</div>
+              <h3>每款游戏独立 Git 仓库与自动合并队列</h3>
+              <p>产品文档、技术文档、美术资源、音效脚本与项目记忆统一托管在同一仓库。每个任务在隔离 Worktree 执行，通过门禁后自动 Rebase 并合入 <code>main</code>、推送远程，支持跨里程碑持续迭代与标准 Git 交接。</p>
+            </div>
+            <div class="visual-box git-lane">
+              <div class="git-row"><span>worktree/task-asset</span><span class="ok">✓ PBR &amp; UV PASS</span></div>
+              <div class="git-row"><span>merge-queue → origin/main</span><span class="amber">ff-only pushed</span></div>
             </div>
           </article>
         </div>
@@ -1001,44 +517,42 @@
 
     <section id="architecture" class="block">
       <div class="wrap">
-        <div class="section-head">
-          <div class="section-kicker">Three-Tier Architecture</div>
-          <h2>极简内核，控制面与算力节点解耦</h2>
-          <p>控制面专注显式状态机、租约与质量门禁，算力节点专注 AI 规划、工具执行与多模态验证，所有源码与资产均通过 Git 仓库交接。</p>
+        <div class="sec-head">
+          <div class="sec-label">System Architecture</div>
+          <h2>极简内核，控制面与算力节点彻底解耦</h2>
+          <p>遵循现代 Agent Harness Engineering 理念：把确定性工程校验留在 Harness，把规划、创作与反思交给极简 Agent Loop，人在关键里程碑保持决策主权。</p>
         </div>
 
-        <div class="arch-wrap">
-          <div class="arch-row">
-            <div class="arch-node">
-              <span class="arch-idx">01 · STUDIO CONSOLE</span>
-              <h3>制作人控制台</h3>
-              <p>管理多款游戏项目、制定里程碑目标、审核任务图、观看实时 SSE 执行轨迹、在线试玩构建并提交结构化反馈。</p>
-              <div class="stack-note">React 19 · TypeScript · Vite</div>
-            </div>
-            <div class="arch-conn" aria-hidden="true">⇄</div>
-            <div class="arch-node">
-              <span class="arch-idx">02 · CONTROL PLANE</span>
-              <h3>轻量级控制面服务器</h3>
-              <p>单二进制 + PostgreSQL，低内存常驻 VPS，管理任务状态机、构建评分卡、签名试玩路由与技能进化审批。</p>
-              <div class="stack-note">Go · PostgreSQL · Nginx</div>
-            </div>
-            <div class="arch-conn" aria-hidden="true">⇄</div>
-            <div class="arch-node">
-              <span class="arch-idx">03 · COMPUTE NODE</span>
-              <h3>Smitharness Agent</h3>
-              <p>常驻算力节点主动心跳领单，在隔离 Git Worktree 中调度外部 Agent CLI，经 Harness 门禁后自动合入 main。</p>
-              <div class="stack-note">Python · Worktree · Multi-CLI</div>
-            </div>
+        <div class="arch-grid">
+          <div class="arch-card">
+            <div class="arch-num">01</div>
+            <h3>制作人控制台</h3>
+            <p>仅限操作员登录后访问，按「平台全局 ↔ 单游戏工作区」两级视角清晰协作。</p>
+            <ul class="arch-list">
+              <li>发起里程碑目标与审批任务图</li>
+              <li>实时追踪 SSE Agent 执行轨迹</li>
+              <li>浏览器在线试玩并提交结构化反馈</li>
+            </ul>
           </div>
-
-          <div class="git-bar">
-            <span><strong>Single Source of Truth：</strong>每款游戏独立 Git 仓库管理文档、资产脚本、源码、测试与版本化记忆</span>
-            <div style="display:flex;gap:8px;flex-wrap:wrap">
-              <code>main</code>
-              <code>.smitharness/memory.md</code>
-              <code>.smitharness/lessons.jsonl</code>
-              <code>skills/*/SKILL.md</code>
-            </div>
+          <div class="arch-card">
+            <div class="arch-num">02</div>
+            <h3>轻量级控制面服务器</h3>
+            <p>低内存单二进制控制面与关系型存储，统一承担状态机调度与门禁记录。</p>
+            <ul class="arch-list">
+              <li>显式纯函数状态机与任务租约恢复</li>
+              <li>多模态产物存储与 0–100 构建评分卡</li>
+              <li>短时效签名 CSP 沙箱试玩路由</li>
+            </ul>
+          </div>
+          <div class="arch-card">
+            <div class="arch-num">03</div>
+            <h3>算力节点 Smitharness Agent</h3>
+            <p>常驻算力节点，主动心跳领单，统一编排多种协作 Agent CLI 与本地制作工具链。</p>
+            <ul class="arch-list">
+              <li>默认 CLI 规划大脑 + 预留标准 LLM API 接口</li>
+              <li>可扩展接入多种外部 Agent CLI</li>
+              <li>隔离 Worktree 与确定性验证 Harness</li>
+            </ul>
           </div>
         </div>
       </div>
@@ -1046,193 +560,204 @@
 
     <section id="evolution" class="block">
       <div class="wrap">
-        <div class="section-head">
-          <div class="section-kicker">Continuous Evolution</div>
-          <h2>记忆、经验沉淀与量化评分卡</h2>
-          <p>每一次返工与制作人试玩反馈都会触发反思闭环，将有效解法沉淀为可版本控制、可评测、可一键回滚的技能升级补丁。</p>
+        <div class="sec-head">
+          <div class="sec-label">Continuous Evolution</div>
+          <h2>项目记忆、经验沉淀、技能优化与量化评估</h2>
+          <p>所有进化资产同样受 Git 版本管控，每次技能优化均附带依据与评估记录，经审批生效并支持一键回滚，确保能力持续正向演进。</p>
         </div>
 
-        <div class="evo-grid">
-          <div class="bento-card">
+        <div class="bento">
+          <article class="bento-card span-6">
             <div>
-              <div class="card-kicker">Git-Versioned Skills</div>
-              <h3>越做越稳的项目记忆与技能库</h3>
-              <p>基于 <code>lessons.jsonl</code> 高频问题自动提出版本化 <code>SKILL.md</code> 补丁，经制作人审批后生效并支持一键回滚。</p>
-              <div class="diff-box">
-                <div class="diff-h">@@ skills/blender-pbr-asset/SKILL.md (v1.2 → v1.3) @@</div>
-                <span class="diff-del">- Export GLB immediately after shader assignment.</span>
-                <span class="diff-add">+ Apply scale &amp; recalc normals before GLB export.</span>
-                <span class="diff-add">+ Verify metallic-roughness maps exist &amp; log tris.</span>
-              </div>
+              <div class="bento-tag">MEMORY &amp; SKILL EVOLUTION</div>
+              <h3>越做越稳的项目记忆与版本化技能</h3>
+              <p>每次任务返工与制作人试玩反馈都会自动触发 <code>Reflect</code>，提炼结构化经验至 <code>.smitharness/lessons.jsonl</code>，压缩刷新 <code>memory.md</code>，并对高频缺陷提出 <code>SKILL.md</code> 优化补丁。</p>
             </div>
-          </div>
+            <div class="diff-box">
+              <span class="diff-meta">--- .smitharness/skills/blender-pbr-asset/SKILL.md (v2 → v3)</span>
+              <span class="diff-add">+ Export rigged meshes with export_apply=False to preserve Skeleton3D weights.</span>
+              <span class="diff-add">+ Push each named Action onto an NLA track before GLB export.</span>
+            </div>
+          </article>
 
-          <div class="bento-card">
+          <article class="bento-card span-6">
             <div>
-              <div class="card-kicker">Scorecards &amp; Benchmarks</div>
-              <h3>多维量化评分卡（RRC Gate）</h3>
-              <p>按学科持续追踪各协作 Agent CLI 的真实通过率与耗时，以客观指标驱动迭代。</p>
-              <div class="score-head">
-                <div class="score-total tabular">92.4 <small>/ 100</small></div>
-                <span class="tag accent">RRC PASS</span>
+              <div class="bento-tag">QUANTITATIVE EVALUATION</div>
+              <h3>构建评分卡与协作 Agent 基准</h3>
+              <p>不依赖 Agent 口头声明完成。每次构建产出透明的多维量化评分卡，并跨游戏项目持续统计不同协作 Agent CLI 在各研发学科上的通过率与耗时。</p>
+            </div>
+            <div class="visual-box score-rows">
+              <div class="score-item">
+                <div class="score-top"><span>ENGINE &amp; HEADLESS TESTS</span><span>25 / 25</span></div>
+                <div class="score-bar"><div class="score-fill" style="width:100%"></div></div>
               </div>
-              <div class="score-bars">
-                <div class="s-row">
-                  <div class="s-label"><span>3D PBR Assets</span><span class="tabular">24 / 25</span></div>
-                  <div class="s-track"><div class="s-fill" style="width:96%"></div></div>
-                </div>
-                <div class="s-row">
-                  <div class="s-label"><span>Audio DSP &amp; LUFS</span><span class="tabular">18 / 20</span></div>
-                  <div class="s-track"><div class="s-fill" style="width:90%"></div></div>
-                </div>
-                <div class="s-row">
-                  <div class="s-label"><span>Godot Headless &amp; WebGL</span><span class="tabular">32 / 35</span></div>
-                  <div class="s-track"><div class="s-fill" style="width:91%"></div></div>
-                </div>
-                <div class="s-row">
-                  <div class="s-label"><span>UI &amp; Playtest QA</span><span class="tabular">18.4 / 20</span></div>
-                  <div class="s-track"><div class="s-fill" style="width:92%"></div></div>
-                </div>
+              <div class="score-item">
+                <div class="score-top"><span>BROWSER WEBGL QA</span><span>25 / 25</span></div>
+                <div class="score-bar"><div class="score-fill" style="width:100%"></div></div>
+              </div>
+              <div class="score-item">
+                <div class="score-top"><span>3D PBR &amp; AUDIO DSP GATE</span><span>30 / 30</span></div>
+                <div class="score-bar"><div class="score-fill" style="width:100%"></div></div>
               </div>
             </div>
-          </div>
+          </article>
         </div>
       </div>
     </section>
-
-    <div class="wrap cta-band">
-      <div>
-        <h2>准备好开始下一款游戏的持续迭代了吗？</h2>
-        <p>进入控制台管理游戏项目、审批里程碑任务图、在线试玩构建并审查技能进化提案。</p>
-      </div>
-      <div class="nav-actions">
-        <a class="btn primary lg" href="/console/">进入控制台 →</a>
-        <a class="btn lg" href="https://github.com/PhongFeng/Smitharness" target="_blank" rel="noreferrer">查看源码</a>
-      </div>
-    </div>
   </main>
 
   <footer>
     <div class="wrap foot-row">
-      <div><strong style="color:var(--ink)">Smitharness</strong> · AI 原生、多模态、可进化的游戏开发 Agent</div>
-      <div class="foot-links">
-        <a href="#pipeline">制作管线</a>
-        <a href="#architecture">系统架构</a>
-        <a href="#evolution">可进化机制</a>
-        <a href="https://github.com/PhongFeng/Smitharness" target="_blank" rel="noreferrer">GitHub ↗</a>
+      <div class="foot-brand">
+        <img src="./favicon.svg" alt="Smitharness">
+        <span>Smitharness</span>
+        <span style="color:var(--dim);font-weight:400">· AI 原生、多模态、可进化的游戏开发 Agent</span>
       </div>
+      <a class="foot-github" href="https://github.com/PhongFeng/Smitharness" target="_blank" rel="noreferrer" aria-label="GitHub 仓库">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+          <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/>
+        </svg>
+        <span>GitHub</span>
+      </a>
     </div>
   </footer>
 
   <script>
     (function () {
-      var data = {
-        observe: {
-          title: '读取游戏仓现状与长期记忆',
-          desc: '同步 GDD、技术架构、资源清单与 .smitharness/memory.md，构建精准上下文。',
-          badge: 'Git Main',
-          badgeClass: 'tag accent',
-          artifact: '.smitharness/memory.md',
-          step: '01 / 05',
-          lines: [
-            { k: '$', c: '', t: 'git fetch origin main && smitharness context --scan' },
-            { k: '·', c: 'term-info', t: 'loaded docs/product/gdd.md, art/manifest.yaml' },
-            { k: '·', c: 'term-info', t: 'loaded .smitharness/memory.md (18 lessons indexed)' },
-            { k: '✓', c: 'term-ok', t: 'workspace snapshot ready @ main#a4f8c21' }
-          ]
-        },
-        plan: {
-          title: '生成里程碑待办任务图',
-          desc: '按概念 / 原型 / 垂直切片 / 量产拆解小粒度任务，交由制作人审批启动。',
-          badge: '人在回路',
-          badgeClass: 'tag cyan',
-          artifact: 'milestone.plan_draft',
-          step: '02 / 05',
-          lines: [
-            { k: '$', c: '', t: 'smitharness plan --phase vertical_slice' },
-            { k: '·', c: 'term-warn', t: '[T1] blender_3d  · 导出低多边形主角与待机动画' },
-            { k: '·', c: 'term-warn', t: '[T2] audio       · 合成脚步与拾取 DSP 音效' },
-            { k: '✓', c: 'term-ok', t: 'awaiting producer approval (4 tasks + QA gate)' }
-          ]
-        },
-        delegate: {
-          title: '调度协作 Agent CLI 执行',
-          desc: '在隔离 Git Worktree 中并行派发给 codex / qoder-cn 完成多学科开发。',
-          badge: 'Multi-CLI',
-          badgeClass: 'tag accent',
-          artifact: 'worktree/task-01',
-          step: '03 / 05',
-          lines: [
-            { k: '$', c: '', t: 'worktree add ../wt-t1 -b feat/hero-rig main' },
-            { k: '·', c: 'term-info', t: 'dispatch codex    → art/blender/hero.py' },
-            { k: '·', c: 'term-info', t: 'dispatch qoder-cn → audio/scripts/sfx.py' },
-            { k: '✓', c: 'term-ok', t: 'subagents completed · diffs isolated & clean' }
-          ]
-        },
-        verify: {
-          title: '确定性 Harness 校验与合并',
-          desc: '自动执行 3D PBR、音频响度、Godot 无头测试与 WebGL 试玩烟雾校验。',
-          badge: 'Scorecard',
-          badgeClass: 'tag accent',
-          artifact: 'build.scorecard.json',
-          step: '04 / 05',
-          lines: [
-            { k: '$', c: '', t: 'harness verify --pbr --lufs --godot-web' },
-            { k: '·', c: 'term-ok', t: 'blender pbr gate   PASS  (2,418 tris, 4 views)' },
-            { k: '·', c: 'term-ok', t: 'audio lufs gate    PASS  (-16.2 LUFS, 0 clips)' },
-            { k: '✓', c: 'term-ok', t: 'merged into main · scorecard 92.4 / 100' }
-          ]
-        },
-        reflect: {
-          title: '经验沉淀与技能持续进化',
-          desc: '将返工根因与试玩反馈写入 lessons.jsonl，提炼版本化 SKILL.md 补丁。',
-          badge: 'Evolvable',
-          badgeClass: 'tag cyan',
-          artifact: 'skills/*/SKILL.md',
-          step: '05 / 05',
-          lines: [
-            { k: '$', c: '', t: 'smitharness reflect --feedback producer_note.md' },
-            { k: '·', c: 'term-info', t: 'appended .smitharness/lessons.jsonl (+2 entries)' },
-            { k: '·', c: 'term-warn', t: 'proposed blender-pbr-asset v1.2 → v1.3' },
-            { k: '✓', c: 'term-ok', t: 'ready for approval & rollback-safe promotion' }
-          ]
-        }
-      };
+      const canvas = document.getElementById('forge-canvas');
+      if (!canvas) return;
+      const ctx = canvas.getContext('2d');
+      const coordsEl = document.getElementById('vp-coords');
+      const steps = Array.from(document.querySelectorAll('#vp-loop .vp-step'));
 
-      var buttons = Array.prototype.slice.call(document.querySelectorAll('.phase-btn'));
-      var titleEl = document.getElementById('kp-title');
-      var descEl = document.getElementById('kp-desc');
-      var badgeEl = document.getElementById('kp-badge');
-      var termEl = document.getElementById('kp-terminal');
-      var artEl = document.getElementById('kp-artifact');
-      var stepEl = document.getElementById('kp-step');
-
-      function render(key) {
-        var item = data[key];
-        if (!item) return;
-        buttons.forEach(function (b) {
-          var active = b.getAttribute('data-phase') === key;
-          b.classList.toggle('active', active);
-          b.setAttribute('aria-selected', active ? 'true' : 'false');
-        });
-        titleEl.textContent = item.title;
-        descEl.textContent = item.desc;
-        badgeEl.textContent = item.badge;
-        badgeEl.className = item.badgeClass;
-        artEl.textContent = item.artifact;
-        stepEl.textContent = item.step;
-        termEl.innerHTML = item.lines.map(function (ln) {
-          return '<div class="term-line"><span class="term-k">' + ln.k + '</span><span class="' + ln.c + '">' + ln.t + '</span></div>';
-        }).join('');
-      }
-
-      buttons.forEach(function (btn) {
-        btn.addEventListener('click', function () {
-          render(btn.getAttribute('data-phase'));
-        });
+      const phi = (1 + Math.sqrt(5)) / 2;
+      const rawVerts = [
+        [-1, phi, 0], [1, phi, 0], [-1, -phi, 0], [1, -phi, 0],
+        [0, -1, phi], [0, 1, phi], [0, -1, -phi], [0, 1, -phi],
+        [phi, 0, -1], [phi, 0, 1], [-phi, 0, -1], [-phi, 0, 1]
+      ].map(([x, y, z]) => {
+        const len = Math.hypot(x, y, z);
+        return [x / len, y / len, z / len];
       });
 
-      render('observe');
+      const faces = [
+        [0,11,5],[0,5,1],[0,1,7],[0,7,10],[0,10,11],
+        [1,5,9],[5,11,4],[11,10,2],[10,7,6],[7,1,8],
+        [3,9,4],[3,4,2],[3,2,6],[3,6,8],[3,8,9],
+        [4,9,5],[2,4,11],[6,2,10],[8,6,7],[9,8,1]
+      ];
+
+      let rx = 0.42, ry = 0.78, dragging = false, lx = 0, ly = 0;
+      let w = 0, h = 0, dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+      function resize() {
+        const rect = canvas.parentElement.getBoundingClientRect();
+        w = rect.width; h = rect.height;
+        canvas.width = Math.round(w * dpr);
+        canvas.height = Math.round(h * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+      resize();
+      window.addEventListener('resize', resize);
+
+      canvas.addEventListener('pointerdown', (e) => { dragging = true; lx = e.clientX; ly = e.clientY; });
+      window.addEventListener('pointerup', () => { dragging = false; });
+      window.addEventListener('pointermove', (e) => {
+        if (!dragging) return;
+        ry += (e.clientX - lx) * 0.009;
+        rx += (e.clientY - ly) * 0.009;
+        lx = e.clientX; ly = e.clientY;
+      });
+
+      let activeStep = 0;
+      setInterval(() => {
+        activeStep = (activeStep + 1) % steps.length;
+        steps.forEach((s, i) => s.classList.toggle('active', i === activeStep));
+      }, 2400);
+
+      function project(x, y, z) {
+        const cy = Math.cos(ry), sy = Math.sin(ry);
+        const cx = Math.cos(rx), sx = Math.sin(rx);
+        const x1 = x * cy - z * sy;
+        const z1 = x * sy + z * cy;
+        const y2 = y * cx - z1 * sx;
+        const z2 = y * sx + z1 * cx;
+        const scale = (Math.min(w, h) * 0.46) / (3.1 - z2 * 0.55);
+        return { x: w * 0.5 + x1 * scale, y: h * 0.5 + y2 * scale, z: z2, vx: x1, vy: y2, vz: z2 };
+      }
+
+      let t = 0;
+      function draw() {
+        t += 0.012;
+        if (!dragging) { ry += 0.0055; rx = 0.38 + Math.sin(t * 0.6) * 0.12; }
+        ctx.clearRect(0, 0, w, h);
+
+        // Perspective floor grid
+        ctx.strokeStyle = 'rgba(255,255,255,0.05)';
+        ctx.lineWidth = 1;
+        for (let i = -4; i <= 4; i++) {
+          const a = project(i * 0.55, 1.35, -2.2);
+          const b = project(i * 0.55, 1.35, 2.2);
+          ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+          const c = project(-2.2, 1.35, i * 0.55);
+          const d = project(2.2, 1.35, i * 0.55);
+          ctx.beginPath(); ctx.moveTo(c.x, c.y); ctx.lineTo(d.x, d.y); ctx.stroke();
+        }
+
+        // Subtle orbital ring
+        ctx.beginPath();
+        for (let i = 0; i <= 64; i++) {
+          const ang = (i / 64) * Math.PI * 2;
+          const p = project(Math.cos(ang) * 1.48, Math.sin(ang) * 0.35, Math.sin(ang) * 1.48);
+          if (i === 0) ctx.moveTo(p.x, p.y); else ctx.lineTo(p.x, p.y);
+        }
+        ctx.strokeStyle = 'rgba(245, 158, 11, 0.28)';
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+
+        // Faceted PBR-shaded crystal icosahedron
+        const pts = rawVerts.map(([x, y, z]) => project(x, y, z));
+        const light = [0.45, -0.55, 0.7];
+        const sorted = faces.map((f) => {
+          const p0 = pts[f[0]], p1 = pts[f[1]], p2 = pts[f[2]];
+          const ux = p1.vx - p0.vx, uy = p1.vy - p0.vy, uz = p1.vz - p0.vz;
+          const vx = p2.vx - p0.vx, vy = p2.vy - p0.vy, vz = p2.vz - p0.vz;
+          const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+          const nlen = Math.hypot(nx, ny, nz) || 1;
+          const ndl = Math.max(0.08, (nx * light[0] + ny * light[1] + nz * light[2]) / nlen);
+          return { p0, p1, p2, z: (p0.z + p1.z + p2.z) / 3, shade: ndl };
+        }).sort((a, b) => a.z - b.z);
+
+        for (const f of sorted) {
+          ctx.beginPath();
+          ctx.moveTo(f.p0.x, f.p0.y);
+          ctx.lineTo(f.p1.x, f.p1.y);
+          ctx.lineTo(f.p2.x, f.p2.y);
+          ctx.closePath();
+          const r = Math.round(36 + f.shade * 195);
+          const g = Math.round(28 + f.shade * 125);
+          const b = Math.round(24 + f.shade * 26);
+          ctx.fillStyle = `rgba(${r},${g},${b},0.32)`;
+          ctx.fill();
+          ctx.strokeStyle = `rgba(251, 191, 36, ${0.22 + f.shade * 0.55})`;
+          ctx.lineWidth = 1.1;
+          ctx.stroke();
+        }
+
+        // Glowing vertices
+        for (const p of pts) {
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, 2.2, 0, Math.PI * 2);
+          ctx.fillStyle = p.z > 0 ? '#fde68a' : 'rgba(245,158,11,0.35)';
+          ctx.fill();
+        }
+
+        if (coordsEl) {
+          coordsEl.textContent = `ROT X ${rx.toFixed(2)} · Y ${(ry % (Math.PI * 2)).toFixed(2)} · DRAG TO ORBIT`;
+        }
+        requestAnimationFrame(draw);
+      }
+      requestAnimationFrame(draw);
     })();
   </script>
 </body>

@@ -1,7 +1,17 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
-  <rect width="64" height="64" rx="14" fill="#080d17"/>
-  <rect x="2" y="2" width="60" height="60" rx="12" stroke="#24344d" stroke-width="2"/>
-  <path d="M32 11L50 21.5V42.5L32 53L14 42.5V21.5L32 11Z" stroke="#65e1c7" stroke-width="3.2" stroke-linejoin="round"/>
-  <path d="M32 11V32M32 32L50 21.5M32 32L14 21.5" stroke="#65e1c7" stroke-width="2.4" stroke-linecap="round"/>
-  <circle cx="32" cy="32" r="4.5" fill="#65e1c7"/>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#18181b"/>
+      <stop offset="100%" stop-color="#09090b"/>
+    </linearGradient>
+    <linearGradient id="amber" x1="14" y1="10" x2="52" y2="54" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#fbbf24"/>
+      <stop offset="100%" stop-color="#ea580c"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="15" fill="url(#bg)"/>
+  <rect x="1.5" y="1.5" width="61" height="61" rx="13.5" stroke="rgba(255,255,255,0.12)" stroke-width="1.5"/>
+  <path d="M32 12L49.5 22V42L32 52L14.5 42V22L32 12Z" stroke="url(#amber)" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M32 12V32M32 32L49.5 22M32 32L14.5 22" stroke="url(#amber)" stroke-width="2.2" stroke-linecap="round" opacity="0.85"/>
+  <path d="M32 32L40.5 37L32 42L23.5 37L32 32Z" fill="url(#amber)"/>
 </svg>

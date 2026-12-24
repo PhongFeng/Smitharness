@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api/client';
 import type { AgentID, Discipline, LifecyclePhase, Milestone, PlannedTaskSpec, Project, RunEvent } from '../api/types';
+import { IconPlus } from '../components/Icons';
 
 const PHASES: LifecyclePhase[] = ['concept', 'prototype', 'vertical_slice', 'production', 'polish', 'live'];
 const DISCIPLINES: Discipline[] = ['product', 'tech', 'blender_3d', 'audio', 'ui', 'godot_dev', 'qa'];
@@ -103,11 +104,12 @@ export function MilestoneStudioPage({ project }: { project: Project }) {
       <div className="card">
         <div className="card-head">
           <div>
-            <h3>里程碑规划与迭代</h3>
+            <h3>里程碑规划</h3>
             <p className="muted">按概念、原型、垂直切片、量产与打磨持续推进，每次里程碑自动产出可试玩构建。</p>
           </div>
           <button className="btn primary" onClick={() => setShowNewModal(true)}>
-            + 发起新里程碑
+            <IconPlus />
+            <span>发起新里程碑</span>
           </button>
         </div>
 
@@ -116,7 +118,14 @@ export function MilestoneStudioPage({ project }: { project: Project }) {
             {milestones.data.map((m) => (
               <div
                 key={m.id}
-                className={`ms-card ${activeMs?.id === m.id ? 'active' : ''}`}
+                className="sub-card"
+                style={{
+                  cursor: 'pointer',
+                  borderColor: activeMs?.id === m.id ? 'var(--accent-border)' : undefined,
+                  background: activeMs?.id === m.id ? 'var(--accent-bg)' : undefined,
+                  minWidth: 240,
+                  flex: '1 1 250px',
+                }}
                 onClick={() => setSelectedMsId(m.id)}
               >
                 <div className="row" style={{ justifyContent: 'space-between' }}>
@@ -133,20 +142,20 @@ export function MilestoneStudioPage({ project }: { project: Project }) {
                     {m.status}
                   </span>
                 </div>
-                <p className="muted" style={{ marginTop: 4, fontSize: 12.5 }}>
-                  {m.phase} · {m.goal.slice(0, 72)}
-                  {m.goal.length > 72 ? '...' : ''}
+                <p className="dim" style={{ marginTop: 6 }}>
+                  {m.phase} · {m.goal.slice(0, 76)}
+                  {m.goal.length > 76 ? '...' : ''}
                 </p>
               </div>
             ))}
           </div>
         ) : (
-          <p className="muted">本项目尚未创建里程碑，点击右上角「+ 发起新里程碑」开始第一次迭代规划。</p>
+          <p className="muted">本项目尚未创建里程碑，点击右上角「发起新里程碑」开始第一次迭代规划。</p>
         )}
       </div>
 
       {activeMs && activeMs.status === 'awaiting_approval' && (
-        <div className="card" style={{ borderColor: 'var(--amber)' }}>
+        <div className="card" style={{ borderColor: 'var(--accent-border)' }}>
           <div className="card-head">
             <div>
               <h3>审核里程碑草案 · {activeMs.title}</h3>
@@ -165,7 +174,7 @@ export function MilestoneStudioPage({ project }: { project: Project }) {
           {approveMs.error && <div className="error-banner">{(approveMs.error as Error).message}</div>}
           <div className="stack">
             {editablePlan.map((sp, idx) => (
-              <div key={sp.key || idx} className="card-inset">
+              <div key={sp.key || idx} className="sub-card">
                 <div className="grid-3">
                   <label>
                     任务标题
@@ -232,7 +241,7 @@ export function MilestoneStudioPage({ project }: { project: Project }) {
         <div className="card">
           <div className="card-head">
             <h3>任务队列与合并状态</h3>
-            <span className="muted">通过 Harness 门禁后自动合入 main 并推送远程</span>
+            <span className="dim">通过门禁后自动合入 main</span>
           </div>
           <table>
             <thead>
@@ -247,19 +256,22 @@ export function MilestoneStudioPage({ project }: { project: Project }) {
               {tasks.data?.map((t) => (
                 <tr
                   key={t.id}
-                  className={selectedTask?.id === t.id ? 'selected' : undefined}
+                  className={selectedTask?.id === t.id ? 'selected' : ''}
                   onClick={() => setSelectedTaskId(t.id)}
                   style={{ cursor: 'pointer' }}
                 >
                   <td>
                     <strong>{t.title}</strong>
-                    <div className="mono muted">
-                      {t.kind} {t.merged_sha ? `· merged@${t.merged_sha.slice(0, 8)}` : ''}
+                    <div className="mono dim">
+                      {t.kind} {t.merged_sha ? `· merged@${t.merged_sha.slice(0, 7)}` : ''}
                     </div>
-                    {t.error_summary && <div style={{ color: 'var(--red)', fontSize: 12 }}>{t.error_summary}</div>}
+                    {t.error_summary && <div style={{ color: 'var(--rose)', fontSize: 12, marginTop: 3 }}>{t.error_summary}</div>}
                   </td>
                   <td>
-                    <span className="pill">{t.discipline}</span> <span className="pill info">{t.agent}</span>
+                    <div className="row" style={{ gap: 5 }}>
+                      <span className="pill">{t.discipline}</span>
+                      <span className="pill info">{t.agent}</span>
+                    </div>
                   </td>
                   <td>
                     <span
@@ -271,6 +283,7 @@ export function MilestoneStudioPage({ project }: { project: Project }) {
                             : 'warn'
                       }`}
                     >
+                      <span className="dot" />
                       {t.status}
                     </span>
                   </td>
@@ -278,6 +291,7 @@ export function MilestoneStudioPage({ project }: { project: Project }) {
                     {(t.status === 'failed' || t.status === 'blocked' || t.status === 'cancelled') && (
                       <button
                         className="btn"
+                        style={{ height: 28, padding: '0 10px', fontSize: 12 }}
                         onClick={(e) => {
                           e.stopPropagation();
                           retryTask.mutate(t.id);
@@ -294,23 +308,25 @@ export function MilestoneStudioPage({ project }: { project: Project }) {
           {!tasks.data?.length && <p className="muted">暂无任务记录。</p>}
         </div>
 
-        <div className="card">
-          <div className="card-head">
-            <div>
-              <h3>实时执行轨迹 (SSE Trace)</h3>
-              <p className="muted mono">
-                {selectedTask ? `${selectedTask.title} · Run ${activeRun?.id || '等待领取'}` : '点击左侧任务查看日志'}
-              </p>
+        <div className="card" style={{ padding: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
+          <div className="terminal" style={{ border: 'none', borderRadius: 0, flex: 1 }}>
+            <div className="terminal-bar">
+              <span>{selectedTask ? `${selectedTask.title} · ${activeRun?.id || 'pending'}` : 'SSE TRACE STREAM'}</span>
+              {activeRun && (
+                <span className={`pill ${activeRun.status === 'succeeded' ? 'ok' : activeRun.status === 'failed' ? 'err' : 'warn'}`} style={{ padding: '1px 7px', fontSize: 10.5 }}>
+                  {activeRun.status}
+                </span>
+              )}
             </div>
-            {activeRun && <span className="pill info">{activeRun.status}</span>}
-          </div>
-          <div className="log-box">
-            {streamEvents.map((ev) => (
-              <div key={ev.id} className={`log-line ${ev.kind}`}>
-                [{ev.kind}] {ev.message}
-              </div>
-            ))}
-            {!streamEvents.length && <div className="muted">暂无事件输出...</div>}
+            <div className="log-box">
+              {streamEvents.map((ev) => (
+                <div key={ev.id} className={`log-line ${ev.kind}`}>
+                  <span className="log-tag">{ev.kind}</span>
+                  <span className="log-msg">{ev.message}</span>
+                </div>
+              ))}
+              {!streamEvents.length && <div className="dim">选择左侧任务查看实时 Agent 轨迹与工具调用日志...</div>}
+            </div>
           </div>
         </div>
       </div>
@@ -321,7 +337,9 @@ export function MilestoneStudioPage({ project }: { project: Project }) {
             <div className="card-head">
               <div>
                 <h3>发起新里程碑 · {project.name}</h3>
-                <p className="muted">提交目标后，Smitharness 会先观察当前仓库与记忆，生成待审批的任务草案。</p>
+                <p className="muted" style={{ marginTop: 3 }}>
+                  提交目标后，Smitharness 会先观察当前仓库与记忆，生成待审批的任务草案。
+                </p>
               </div>
               <button className="btn ghost" onClick={() => setShowNewModal(false)} disabled={createMs.isPending}>
                 ✕

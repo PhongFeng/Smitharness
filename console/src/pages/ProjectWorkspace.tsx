@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api/client';
 import type { Project } from '../api/types';
+import { IconArrowLeft } from '../components/Icons';
 import { BuildsPlaytestPage } from './BuildsPlaytestPage';
 import { MilestoneStudioPage } from './MilestoneStudioPage';
 
@@ -10,64 +11,37 @@ export type ProjectSubTab = 'milestones' | 'builds' | 'docs' | 'memory';
 export function ProjectWorkspace({
   project,
   subTab,
-  onChangeSubTab,
   onBackToDirectory,
   onOpenGlobalEvolution,
 }: {
   project: Project;
   subTab: ProjectSubTab;
-  onChangeSubTab: (tab: ProjectSubTab) => void;
   onBackToDirectory: () => void;
   onOpenGlobalEvolution: () => void;
 }) {
   return (
     <div className="stack">
       <div className="workspace-banner">
-        <div className="workspace-top">
-          <div className="stack" style={{ gap: 6 }}>
-            <div className="row">
-              <button className="btn ghost" onClick={onBackToDirectory}>
-                ← 全部项目
-              </button>
-              <h2 style={{ fontSize: 22 }}>{project.name}</h2>
-              <span className={`pill ${project.bootstrapped ? 'ok' : 'warn'}`}>
-                {project.bootstrapped ? '仓库就绪' : '初始化中'}
-              </span>
-              <span className="pill info">{project.phase}</span>
-            </div>
-            <div className="row muted mono" style={{ paddingLeft: 10 }}>
-              <span>{project.repo_url || `本地仓库 (${project.slug})`}</span>
-              {project.main_sha && <span>· main@{project.main_sha.slice(0, 8)}</span>}
-            </div>
+        <div className="stack" style={{ gap: 5 }}>
+          <div className="row">
+            <h1 style={{ fontFamily: 'var(--display)', fontSize: 23, letterSpacing: '-0.025em' }}>
+              {project.name}
+            </h1>
+            <span className={`pill ${project.bootstrapped ? 'ok' : 'warn'}`}>
+              <span className="dot" />
+              {project.bootstrapped ? '仓库就绪' : '初始化中'}
+            </span>
+            <span className="pill info">{project.phase}</span>
+          </div>
+          <div className="row dim mono">
+            <span>{project.repo_url || `local://${project.slug}`}</span>
+            {project.main_sha && <span>· HEAD {project.main_sha.slice(0, 8)}</span>}
           </div>
         </div>
-
-        <nav className="workspace-subtabs">
-          <button
-            className={`subtab ${subTab === 'milestones' ? 'active' : ''}`}
-            onClick={() => onChangeSubTab('milestones')}
-          >
-            里程碑与任务
-          </button>
-          <button
-            className={`subtab ${subTab === 'builds' ? 'active' : ''}`}
-            onClick={() => onChangeSubTab('builds')}
-          >
-            构建与试玩
-          </button>
-          <button
-            className={`subtab ${subTab === 'docs' ? 'active' : ''}`}
-            onClick={() => onChangeSubTab('docs')}
-          >
-            仓库与文档
-          </button>
-          <button
-            className={`subtab ${subTab === 'memory' ? 'active' : ''}`}
-            onClick={() => onChangeSubTab('memory')}
-          >
-            项目记忆与经验
-          </button>
-        </nav>
+        <button className="btn" onClick={onBackToDirectory}>
+          <IconArrowLeft />
+          <span>全部项目</span>
+        </button>
       </div>
 
       {subTab === 'milestones' && <MilestoneStudioPage project={project} />}
@@ -163,12 +137,12 @@ function ProjectMemoryTab({
       <div className="card">
         <div className="card-head">
           <h3>本项目的技能优化提案</h3>
-          <span className="muted">{proposals.data?.length || 0} 条提案</span>
+          <span className="pill">{proposals.data?.length || 0} 条</span>
         </div>
         <div className="stack">
           {proposals.data?.map((p) => (
-            <div key={p.id} className="card-inset">
-              <div className="card-head">
+            <div key={p.id} className="sub-card">
+              <div className="card-head" style={{ marginBottom: 10 }}>
                 <div className="row">
                   <strong className="mono">{p.skill_name}</strong>
                   <span className="pill info mono">
@@ -209,7 +183,7 @@ function ProjectMemoryTab({
       <div className="card">
         <div className="card-head">
           <h3>本项目经验记录（.smitharness/lessons.jsonl）</h3>
-          <span className="muted">{lessons.data?.length || 0} 条</span>
+          <span className="pill">{lessons.data?.length || 0} 条</span>
         </div>
         {lessons.data?.length ? (
           <table>
@@ -225,12 +199,15 @@ function ProjectMemoryTab({
               {lessons.data.map((l) => (
                 <tr key={l.id}>
                   <td>
-                    <span className="pill">{l.discipline}</span> <span className="pill info">{l.agent}</span>
+                    <div className="row" style={{ gap: 5 }}>
+                      <span className="pill">{l.discipline}</span>
+                      <span className="pill info">{l.agent}</span>
+                    </div>
                   </td>
                   <td>{l.symptom}</td>
                   <td>
-                    <div className="muted">{l.root_cause}</div>
-                    <div>{l.resolution}</div>
+                    <div className="dim">{l.root_cause}</div>
+                    <div style={{ marginTop: 2 }}>{l.resolution}</div>
                   </td>
                   <td className="mono">{l.check_rule || '-'}</td>
                 </tr>
