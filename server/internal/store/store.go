@@ -770,6 +770,9 @@ func (s *Store) RetryTask(ctx context.Context, taskID string) (domain.Task, erro
 	if err != nil {
 		return domain.Task{}, err
 	}
+	if t.Kind == domain.TaskPlan && t.MilestoneID != "" {
+		_, _ = tx.Exec(ctx, `UPDATE milestones SET status='planning', updated_at=NOW() WHERE id=$1 AND status='draft'`, t.MilestoneID)
+	}
 	_, _ = tx.Exec(ctx, `INSERT INTO task_events(task_id, from_status, to_status, reason) VALUES($1,$2,'queued','operator_retry')`, taskID, from)
 	_ = json.Unmarshal(accRaw, &t.AcceptanceCriteria)
 	_ = json.Unmarshal(depRaw, &t.DependsOn)
