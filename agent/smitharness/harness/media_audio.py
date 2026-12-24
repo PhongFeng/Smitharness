@@ -228,7 +228,7 @@ def generate_music(
     loop: bool = True,
     mirror_to: Path | None = None,
     preview_png: Path | None = None,
-    timeout_sec: int = 360,
+    timeout_sec: int = 900,
 ) -> dict[str, Any]:
     """Generate adaptive game BGM locally using ACE-Step 1.5 in an isolated ephemeral subprocess."""
     py = env_python(cfg.media.music_env)
@@ -286,7 +286,7 @@ def generate_sfx(
     mono: bool = True,
     mirror_to: Path | None = None,
     preview_png: Path | None = None,
-    timeout_sec: int = 240,
+    timeout_sec: int = 900,
 ) -> dict[str, Any]:
     """Generate realistic Foley / game SFX locally using TangoFlux 515M (MPS float32) in an isolated subprocess."""
     py = env_python(cfg.media.sfx_env)
