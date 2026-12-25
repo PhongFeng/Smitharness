@@ -51,14 +51,14 @@ export function ProjectsDirectoryPage({ onOpenProject }: { onOpenProject: (p: Pr
         <div className="project-grid">
           {projects.data.map((p) => (
             <div key={p.id} className="project-card" onClick={() => onOpenProject(p)}>
-              <div className="row" style={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
-                <div>
-                  <h3 style={{ fontFamily: 'var(--display)', fontSize: 18 }}>{p.name}</h3>
-                  <div className="mono dim" style={{ marginTop: 3 }}>
+              <div className="project-card-head">
+                <div className="project-card-title">
+                  <h3>{p.name}</h3>
+                  <div className="mono dim project-card-slug" title={p.slug}>
                     {p.slug}
                   </div>
                 </div>
-                <div className="row" style={{ gap: 6 }}>
+                <div className="project-card-badges">
                   <span className={`pill ${p.bootstrapped ? 'ok' : 'warn'}`}>
                     <span className="dot" />
                     {p.bootstrapped ? '就绪' : '初始化中'}
@@ -67,15 +67,15 @@ export function ProjectsDirectoryPage({ onOpenProject }: { onOpenProject: (p: Pr
                 </div>
               </div>
 
-              <p className="muted" style={{ minHeight: 42, lineHeight: 1.65 }}>
+              <p className="muted project-card-desc">
                 {p.description || '暂无项目简介'}
               </p>
 
               <div className="project-card-foot">
-                <span className="mono dim" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                <span className="mono dim project-card-repo" title={p.repo_url || undefined}>
                   {p.repo_url || '本地仓库（未绑定远程）'}
                 </span>
-                <span className="mono" style={{ color: 'var(--accent-soft)', flexShrink: 0 }}>
+                <span className="mono project-card-sha">
                   {p.main_sha ? `main@${p.main_sha.slice(0, 7)}` : '待提交'} →
                 </span>
               </div>
