@@ -16,6 +16,11 @@ config/icon="res://icon.svg"
 GameState="*res://scripts/game_state.gd"
 AudioManager="*res://scripts/audio_manager.gd"
 
+[audio]
+
+driver/output_latency.web=60
+general/default_playback_type.web=1
+
 [display]
 
 window/size/viewport_width=1280

@@ -42,7 +42,13 @@ smitharness-media status
 - Record every clip in `audio/manifest.yaml` (engine, prompt, seed, format, duration, bus, RMS/Peak).
 - Mirror every file byte-identically from `audio/exports/` into `game/assets/audio/`.
 
-### 4. Mandatory Verification Gate
+### 4. Godot 4 Single-Threaded WebGL Audio Golden Rules (CRITICAL!)
+- **NEVER force `AudioServer.PLAYBACK_TYPE_STREAM` on single-threaded WebGL (`variant/thread_support=false`)!** Forcing `PLAYBACK_TYPE_STREAM` decodes Ogg Vorbis and runs the software mixer synchronously on the browser's single main render thread, causing severe buffer-underrun crackling / distorted "broken singing" audio whenever 3D frames fluctuate.
+- Always configure `[audio]` in `game/project.godot` with `general/default_playback_type.web=1` (`PLAYBACK_TYPE_SAMPLE`) and `driver/output_latency.web=60`, and set `player.playback_type = AudioServer.PLAYBACK_TYPE_SAMPLE if OS.has_feature("web") else AudioServer.PLAYBACK_TYPE_DEFAULT` so browser-native Web Audio plays off the main render thread with zero crackle!
+- **Mix Balance**: Keep `BGM` bus clearly audible (`-2.0` to `-4.0 dB` trim) and `SFX` bus supportive (`-8.0` to `-10.0 dB` trim). Attenuate and space out repetitive locomotion SFX (water strokes, footsteps) so they enrich the music instead of drowning it out.
+- **Import Loop Modes**: Ensure all `sfx_*.wav.import` files use `edit/loop_mode=1` (`LOOP_DISABLED`) and all `bgm_*.ogg.import` files use `loop=true`.
+
+### 5. Mandatory Verification Gate
 ```bash
 smitharness-tool audio-verify --repo .
 ```

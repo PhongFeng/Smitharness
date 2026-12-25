@@ -246,5 +246,24 @@ def verify_audio_directory(
                 res.passed = False
             else:
                 res.game_synced = True
+            # Validate Godot .import loop flags so one-shot SFX never loop forever and looping BGM loops cleanly
+            imp_file = Path(str(mirrored) + ".import")
+            if imp_file.exists():
+                imp_text = imp_file.read_text(encoding="utf-8", errors="ignore")
+                low_name = mirrored.name.lower()
+                if low_name.startswith("sfx_") and mirrored.suffix.lower() == ".wav":
+                    for ln in imp_text.splitlines():
+                        s = ln.strip()
+                        if s.startswith("edit/loop_mode="):
+                            mode = s.split("=", 1)[1].strip()
+                            if mode in ("2", "3", "4"):
+                                res.issues.append(f"One-shot SFX {mirrored.name}.import has looping enabled (edit/loop_mode={mode}; must be 1/Disabled)")
+                                res.passed = False
+                elif low_name.startswith("bgm_") and mirrored.suffix.lower() == ".ogg":
+                    for ln in imp_text.splitlines():
+                        s = ln.strip()
+                        if s == "loop=false":
+                            res.issues.append(f"Looping BGM {mirrored.name}.import has loop=false (must be loop=true)")
+                            res.passed = False
         results.append(res)
     return results

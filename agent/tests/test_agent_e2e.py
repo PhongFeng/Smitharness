@@ -325,6 +325,19 @@ def test_scorecard_v2_aesthetic_critic_and_media_helpers(tmp_path: Path) -> None
     res = verify_audio_file(wav_path, preview_out=spec_png)
     assert res.passed and spec_png.exists() and res.spectral_centroid_hz > 200.0
 
+    # Audio .import loop-mode gate rejects looping one-shot SFX WAVs
+    imp_repo = tmp_path / "imp_repo"
+    (imp_repo / "game").mkdir(parents=True)
+    (imp_repo / "game/project.godot").write_text("config_version=5\n", encoding="utf-8")
+    _write_wav(imp_repo / "audio/exports/sfx_click.wav", amplitude=0.4, duration_sec=0.3)
+    _write_wav(imp_repo / "game/assets/audio/sfx_click.wav", amplitude=0.4, duration_sec=0.3)
+    (imp_repo / "game/assets/audio/sfx_click.wav.import").write_text("[params]\nedit/loop_mode=2\n", encoding="utf-8")
+    bad_loop = verify_audio_directory(imp_repo, render_previews=False)
+    assert len(bad_loop) == 1 and not bad_loop[0].passed and any("looping enabled" in x for x in bad_loop[0].issues)
+    (imp_repo / "game/assets/audio/sfx_click.wav.import").write_text("[params]\nedit/loop_mode=1\n", encoding="utf-8")
+    good_loop = verify_audio_directory(imp_repo, render_previews=False)
+    assert len(good_loop) == 1 and good_loop[0].passed
+
     # Media lock & motion search
     lock_file = tmp_path / "media.lock"
     with acquire_media_lock(lock_file):
