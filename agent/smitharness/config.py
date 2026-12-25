@@ -12,7 +12,7 @@ class BrainConfig(BaseModel):
     """Selects how the Smitharness kernel performs planning, review, and reflection."""
 
     provider: Literal["cli", "openai_compatible"] = "cli"
-    default_cli_agent: Literal["codex", "qoder-cn"] = "codex"
+    default_cli_agent: Literal["codex", "qoder-cn", "antigravity", "claude-code"] = "codex"
     # Reserved for standard OpenAI-compatible LLM API driving
     base_url: str = "https://api.openai.com/v1"
     model: str = "gpt-5"
@@ -26,6 +26,9 @@ class ToolsConfig(BaseModel):
     chrome: str = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
     codex: str = "/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex"
     qoder_cn: str = str(Path.home() / ".local/bin/qoderclicn")
+    qoder_cn_model: str = ""
+    antigravity: str = str(Path.home() / ".local/bin/agy")
+    claude_code: str = str(Path.home() / ".local/bin/claude")
 
 
 class GitHubConfig(BaseModel):

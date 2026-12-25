@@ -110,7 +110,15 @@ export function NodePage() {
                     <div key={aid} className="sub-card">
                       <div className="row" style={{ justifyContent: 'space-between' }}>
                         <strong className="mono" style={{ fontSize: 13.5 }}>{aid}</strong>
-                        <span className={`pill ${st?.installed ? 'ok' : 'err'}`}>
+                        <span
+                          className={`pill ${
+                            !st?.installed
+                              ? 'err'
+                              : st.account === 'auth_required' || st.account === 'limited'
+                                ? 'warn'
+                                : 'ok'
+                          }`}
+                        >
                           <span className="dot" />
                           {st?.installed ? st.account || 'installed' : '未安装'}
                         </span>
@@ -118,15 +126,6 @@ export function NodePage() {
                       <div className="dim mono" style={{ marginTop: 6 }}>
                         版本: {st?.version || '-'}
                       </div>
-                      {st?.quotas?.length ? (
-                        <div className="row" style={{ marginTop: 8 }}>
-                          {st.quotas.map((q, idx) => (
-                            <span key={idx} className="pill info mono">
-                              {q.label || `${q.window_minutes || ''}m`}: {q.remaining.toFixed(1)} {q.unit}
-                            </span>
-                          ))}
-                        </div>
-                      ) : null}
                     </div>
                   ))}
                 </div>

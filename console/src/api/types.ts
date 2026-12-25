@@ -6,7 +6,7 @@ export type LifecyclePhase =
   | 'polish'
   | 'live';
 
-export type AgentID = 'codex' | 'qoder-cn';
+export type AgentID = 'codex' | 'qoder-cn' | 'antigravity' | 'claude-code';
 
 export type Discipline =
   | 'product'

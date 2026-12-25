@@ -13,7 +13,7 @@
    - `/Applications/Godot.app`（及对应官方 Export Templates 至 `~/Library/Application Support/Godot/export_templates/<ver>/`）
    - `/Applications/Blender.app`（Blender 5.3）
    - `/Applications/Google Chrome.app`
-   - 已登录的 Codex CLI 与 Qoder CN CLI
+   - 已登录的 Codex CLI、Qoder CN CLI、Antigravity CLI (`agy`) 与 Claude Code CLI (`claude`)
 2. 独立 Python 3.12 虚拟环境：`~/.smitharness/venv`，安装 `agent/`（`uv pip install -e ~/.smitharness/repo/agent`）。
 3. 配置 `~/.smitharness/config.yaml`（参考 `deploy/agent.example.yaml`），保存节点令牌至 `~/.smitharness/node.token`（`chmod 600`）。
 4. 可选配置 GitHub 自动建仓与推送：

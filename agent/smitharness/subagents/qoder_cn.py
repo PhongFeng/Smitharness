@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 import time
@@ -16,18 +17,50 @@ class QoderCNAdapter:
     agent_id = "qoder-cn"
     display_name = "Qoder CN"
 
-    def __init__(self, command: str) -> None:
+    def __init__(self, command: str, model: str = "") -> None:
         self.command = command
+        self.model = model.strip()
+        self._detected_model: str | None = None
 
     def _resolve_cmd(self) -> str | None:
-        if self.command and Path(self.command).exists():
-            return self.command
+        if self.command:
+            expanded = Path(os.path.expanduser(self.command))
+            if expanded.exists():
+                return str(expanded)
         for name in (self.command, "qoderclicn", "qodercn"):
             if name:
                 found = shutil.which(name)
                 if found:
                     return found
         return None
+
+    def _resolve_model(self, exe: str) -> str:
+        """Use configured model, or auto-select the entitled plan model (e.g. Qwen-4.0-Max) when 'auto' is unavailable."""
+        if self.model:
+            return self.model
+        if self._detected_model is not None:
+            return self._detected_model
+        try:
+            proc = subprocess.run(
+                [exe, "--list-models"],
+                capture_output=True,
+                text=True,
+                timeout=10,
+                env=sanitized_env(),
+            )
+            if proc.returncode == 0:
+                models = [
+                    ln.strip()
+                    for ln in proc.stdout.splitlines()
+                    if ln.strip() and ln.strip().upper() != "MODEL" and not ln.strip().startswith("-")
+                ]
+                if models and not any(m.lower() == "auto" for m in models):
+                    self._detected_model = models[0]
+                    return self._detected_model
+        except Exception:
+            pass
+        self._detected_model = ""
+        return ""
 
     def probe(self) -> AgentStatus:
         exe = self._resolve_cmd()
@@ -56,6 +89,10 @@ class QoderCNAdapter:
                     status.account = "auth_required"
         except Exception:
             pass
+        if status.account == "signed_in":
+            active_model = self._resolve_model(exe)
+            if active_model:
+                status.version = f"{status.version} ({active_model})" if status.version else active_model
         return status
 
     def run(
@@ -72,6 +109,9 @@ class QoderCNAdapter:
             return AgentRunResult(exit_code=127, final_text="", duration_ms=0, errors=["qoderclicn CLI not found"])
 
         cmd = [exe, "-p", "--output-format", "stream-json"]
+        model = self._resolve_model(exe)
+        if model:
+            cmd.extend(["-m", model])
         if read_only:
             cmd.extend(["--tools=Read,Glob,Grep", "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}'])
         else:
@@ -109,10 +149,14 @@ class QoderCNAdapter:
             elif typ == "result":
                 res = str(data.get("result") or "")
                 subtype = str(data.get("subtype") or "")
+                raw_errors = data.get("errors") or []
+                err_list = [str(e) for e in raw_errors if e] if isinstance(raw_errors, list) else []
+                err_msg = str(data.get("error_message") or "")
                 if data.get("is_error") or subtype.startswith("error"):
-                    errors.append(res or "qoder-cn reported an error result")
+                    detail = res or "; ".join(err_list) or err_msg or "qoder-cn reported an error result"
+                    errors.append(detail)
                     if emit:
-                        emit("error", res)
+                        emit("error", detail)
                 else:
                     final_result = res
                     if emit and res:

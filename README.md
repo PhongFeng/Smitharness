@@ -2,7 +2,7 @@
 
 **AI 原生、多模态、可进化的游戏开发 Agent。**
 
-制作人在控制台制定游戏目标、审核里程碑计划并在线试玩构建；轻量级控制面服务器负责状态机调度、量化评分卡与构建托管；算力节点上的 Smitharness Agent 负责观察项目、拆解计划、调度多种外部协作 Agent CLI（当前已内置 Codex CLI 与 Qoder CN CLI，后续持续扩展）协同制作模型动画、代码音效、UI 与游戏代码，通过每款游戏独立的 Git 仓库与合并队列持续迭代，并基于项目记忆、技能优化与回归评测持续进化。
+制作人在控制台制定游戏目标、审核里程碑计划并在线试玩构建；轻量级控制面服务器负责状态机调度、量化评分卡与构建托管；算力节点上的 Smitharness Agent 负责观察项目、拆解计划、调度多种外部协作 Agent CLI（已内置 Codex CLI、Qoder CN CLI、Antigravity CLI 与 Claude Code CLI）协同制作模型动画、代码音效、UI 与游戏代码，通过每款游戏独立的 Git 仓库与合并队列持续迭代，并基于项目记忆、技能优化与回归评测持续进化。
 
 [产品官网](https://smitharness.agentrib.com/) · [控制台](https://smitharness.agentrib.com/console/) · [架构文档](docs/architecture.md) · [上线就绪标准 (RRC)](docs/release-readiness.md) · [部署手册](docs/deployment.md)
 

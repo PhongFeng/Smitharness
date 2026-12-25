@@ -22,6 +22,7 @@ from smitharness.harness.motion_retarget import search_motion_library
 from smitharness.harness.web_qa import WebQAResult, image_mean_abs_diff
 from smitharness.kernel.brain import extract_json_object
 from smitharness.kernel.loop import SmitharnessAgent
+from smitharness.subagents import AntigravityAdapter, ClaudeCodeAdapter, QoderCNAdapter
 from smitharness.subagents.base import AgentRunResult, AgentStatus, EventCallback
 
 
@@ -417,3 +418,171 @@ def test_full_mock_agent_lifecycle_with_git_merge_queue(tmp_path: Path) -> None:
     # Verify bare remote has accumulated all 4 commits cleanly on main
     log_out = subprocess.run(["git", "--git-dir", str(bare_remote), "rev-list", "--count", "main"], capture_output=True, text=True, check=True)
     assert int(log_out.stdout.strip()) == 4
+
+
+def test_antigravity_adapter_probe_and_stream_json(tmp_path: Path, monkeypatch: Any) -> None:
+    fake_exe = tmp_path / "agy"
+    fake_exe.write_text("#!/bin/sh\n", encoding="utf-8")
+
+    def fake_run(cmd: list[str], **kwargs: Any) -> Any:
+        class _R:
+            def __init__(self, rc: int, out: str) -> None:
+                self.returncode = rc
+                self.stdout = out
+                self.stderr = ""
+
+        if cmd[1:] == ["--version"]:
+            return _R(0, "1.6.4\n")
+        if cmd[1:] == ["login", "--status"]:
+            return _R(0, "Signed in\n")
+        if cmd[1:] == ["usage", "--json"]:
+            return _R(
+                0,
+                json.dumps(
+                    {
+                        "status": "SUCCESS",
+                        "command": {
+                            "name": "usage",
+                            "data": {
+                                "groups": [
+                                    {
+                                        "name": "Gemini Models",
+                                        "buckets": [
+                                            {"id": "gemini-weekly", "window": "weekly", "remaining_fraction": 0.9894, "reset_time": "2026-12-30T16:04:47Z"},
+                                            {"id": "gemini-5h", "window": "5h", "remaining_fraction": 1.0, "reset_time": "2026-12-25T10:49:20Z"},
+                                        ],
+                                    }
+                                ]
+                            },
+                        },
+                    }
+                ),
+            )
+        return _R(1, "")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    ad = AntigravityAdapter(str(fake_exe))
+    st = ad.probe()
+    assert st.installed is True
+    assert st.version == "1.6.4"
+    assert st.account == "signed_in"
+    assert st.quotas == []
+
+    captured: dict[str, Any] = {}
+    events: list[tuple[str, str]] = []
+
+    def fake_streaming(cmd: list[str], *, cwd: Path, stdin_text: str, timeout_sec: int, parse_stdout_line: Any, emit: Any = None, env: Any = None) -> int:
+        captured["cmd"] = cmd
+        captured["stdin"] = stdin_text
+        for line in (
+            json.dumps({"event": "init", "conversation_id": "c1", "init": {"cwd": str(cwd)}}),
+            json.dumps({"event": "step_update", "step_update": {"step_index": 1, "state": "DONE", "step_type": "tool", "tool_name": "read_file", "tool_info": {"name": "read_file", "parameters": {"Path": "game/project.godot"}}}}),
+            json.dumps({"event": "step_update", "step_update": {"step_index": 2, "state": "ACTIVE", "step_type": "agent_response", "text_delta": "PO"}}),
+            json.dumps({"event": "step_update", "step_update": {"step_index": 2, "state": "DONE", "step_type": "agent_response", "text_delta": "NG"}}),
+            json.dumps({"event": "result", "result": {"conversation_id": "c1", "status": "SUCCESS", "response": "PONG\n"}}),
+        ):
+            parse_stdout_line(line)
+        return 0
+
+    monkeypatch.setattr("smitharness.subagents.antigravity.run_streaming_cli", fake_streaming)
+    res = ad.run(tmp_path, "Reply with PONG", read_only=True, emit=lambda k, m: events.append((k, m)))
+    assert res.exit_code == 0
+    assert res.final_text == "PONG"
+    assert res.tool_calls == 1
+    assert "--input-format" in captured["cmd"] and "--no-server" in captured["cmd"]
+    assert "--dangerously-skip-permissions" not in captured["cmd"]
+    assert json.loads(captured["stdin"]) == {"event": "user", "message": {"content": "Reply with PONG"}}
+    assert any(k == "agent" and m == "PONG" for k, m in events)
+    assert any(k == "tool" and "read_file" in m for k, m in events)
+
+
+def test_claude_code_adapter_probe_and_stream_json(tmp_path: Path, monkeypatch: Any) -> None:
+    fake_exe = tmp_path / "claude"
+    fake_exe.write_text("#!/bin/sh\n", encoding="utf-8")
+
+    def fake_run(cmd: list[str], **kwargs: Any) -> Any:
+        class _R:
+            def __init__(self, rc: int, out: str) -> None:
+                self.returncode = rc
+                self.stdout = out
+                self.stderr = ""
+
+        if cmd[1:] == ["--version"]:
+            return _R(0, "2.1.0 (Claude Code)\n")
+        if cmd[1:] == ["auth", "status"]:
+            return _R(0, json.dumps({"loggedIn": True, "authMethod": "claude.ai"}))
+        return _R(1, "")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    ad = ClaudeCodeAdapter(str(fake_exe))
+    st = ad.probe()
+    assert st.installed is True
+    assert st.version == "2.1.0 (Claude Code)"
+    assert st.account == "signed_in"
+
+    captured: dict[str, Any] = {}
+    events: list[tuple[str, str]] = []
+
+    def fake_streaming(cmd: list[str], *, cwd: Path, stdin_text: str, timeout_sec: int, parse_stdout_line: Any, emit: Any = None, env: Any = None) -> int:
+        captured["cmd"] = cmd
+        captured["stdin"] = stdin_text
+        for line in (
+            json.dumps({"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Read", "input": {"file_path": "README.md"}}, {"type": "text", "text": "PONG"}]}}),
+            json.dumps({"type": "result", "subtype": "success", "is_error": False, "result": "PONG"}),
+        ):
+            parse_stdout_line(line)
+        return 0
+
+    monkeypatch.setattr("smitharness.subagents.claude_code.run_streaming_cli", fake_streaming)
+    res = ad.run(tmp_path, "Reply with PONG", read_only=True, emit=lambda k, m: events.append((k, m)))
+    assert res.exit_code == 0
+    assert res.final_text == "PONG"
+    assert res.tool_calls == 1
+    assert "--verbose" in captured["cmd"] and "--no-session-persistence" in captured["cmd"]
+    assert "--permission-mode" in captured["cmd"] and "dontAsk" in captured["cmd"]
+    assert any(k == "tool" and "Read: README.md" in m for k, m in events)
+
+    # Error list extraction + automatic model detection in qoder-cn (e.g. Qwen Token Plan)
+    def fake_qoder_run(cmd: list[str], **kwargs: Any) -> Any:
+        class _R:
+            def __init__(self, rc: int, out: str) -> None:
+                self.returncode = rc
+                self.stdout = out
+                self.stderr = ""
+
+        if cmd[1:] == ["--list-models"]:
+            return _R(0, "MODEL\nQwen-4.0-Max\n")
+        return _R(1, "")
+
+    monkeypatch.setattr(subprocess, "run", fake_qoder_run)
+    qoder_captured: dict[str, Any] = {}
+
+    def fake_err_streaming(cmd: list[str], *, cwd: Path, stdin_text: str, timeout_sec: int, parse_stdout_line: Any, emit: Any = None, env: Any = None) -> int:
+        qoder_captured["cmd"] = cmd
+        parse_stdout_line(json.dumps({"type": "result", "subtype": "error_during_execution", "is_error": True, "errors": ["quota exceeded"]}))
+        return 0
+
+    monkeypatch.setattr("smitharness.subagents.qoder_cn.run_streaming_cli", fake_err_streaming)
+    qad = QoderCNAdapter(str(fake_exe))
+    qres = qad.run(tmp_path, "hi", read_only=True)
+    assert qres.exit_code == 1
+    assert qres.errors == ["quota exceeded"]
+    assert "-m" in qoder_captured["cmd"] and "Qwen-4.0-Max" in qoder_captured["cmd"]
+
+
+def test_default_agent_registers_all_four_subagents(tmp_path: Path) -> None:
+    cfg = AgentConfig(
+        state_dir=str(tmp_path / "state"),
+        brain=BrainConfig(provider="cli", default_cli_agent="antigravity"),
+        tools=ToolsConfig(
+            codex="/nonexistent/codex",
+            qoder_cn="/nonexistent/qoderclicn",
+            antigravity="/nonexistent/agy",
+            claude_code="/nonexistent/claude",
+        ),
+    )
+    agent = SmitharnessAgent(cfg)
+    assert set(agent.adapters.keys()) == {"codex", "qoder-cn", "antigravity", "claude-code"}
+
+    cfg_claude = AgentConfig(state_dir=str(tmp_path / "state2"), brain=BrainConfig(provider="cli", default_cli_agent="claude-code"))
+    assert cfg_claude.brain.default_cli_agent == "claude-code"

@@ -32,7 +32,7 @@ type TaskKind string
 const (
 	TaskBootstrap TaskKind = "bootstrap" // Initialize game Git repo from Godot 3D starter template
 	TaskPlan      TaskKind = "plan"      // Observe repo & propose Milestone plan
-	TaskExecute   TaskKind = "execute"   // Delegate discipline task to Codex or Qoder CN in worktree
+	TaskExecute   TaskKind = "execute"   // Delegate discipline task to a first-class subagent CLI in worktree
 	TaskVerify    TaskKind = "verify"    // Export Godot 3D Web build & run full automated Scorecard
 	TaskReflect   TaskKind = "reflect"   // Distill lessons, update memory.md, propose skill improvements
 )
@@ -72,12 +72,19 @@ func ValidDiscipline(d Discipline) bool {
 type AgentID string
 
 const (
-	AgentCodex   AgentID = "codex"
-	AgentQoderCN AgentID = "qoder-cn"
+	AgentCodex       AgentID = "codex"
+	AgentQoderCN     AgentID = "qoder-cn"
+	AgentAntigravity AgentID = "antigravity"
+	AgentClaudeCode  AgentID = "claude-code"
 )
 
 func ValidAgentID(a AgentID) bool {
-	return a == AgentCodex || a == AgentQoderCN
+	switch a {
+	case AgentCodex, AgentQoderCN, AgentAntigravity, AgentClaudeCode:
+		return true
+	default:
+		return false
+	}
 }
 
 type MilestoneStatus string

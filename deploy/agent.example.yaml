@@ -22,6 +22,9 @@ tools:
   chrome: /Applications/Google Chrome.app/Contents/MacOS/Google Chrome
   codex: /Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex
   qoder_cn: ~/.local/bin/qoderclicn
+  # qoder_cn_model: Qwen-4.0-Max  # Optional; auto-detected from `qoderclicn --list-models` when omitted
+  antigravity: ~/.local/bin/agy
+  claude_code: ~/.local/bin/claude
 
 github:
   owner: <github-owner>

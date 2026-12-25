@@ -27,14 +27,14 @@ from smitharness.harness.web_qa import verify_web_build
 from smitharness.kernel.brain import build_brain
 from smitharness.kernel.context import assemble_task_prompt, read_repo_context
 from smitharness.kernel.trace import TraceLogger
-from smitharness.subagents import CodexAdapter, QoderCNAdapter, SubagentAdapter
+from smitharness.subagents import AntigravityAdapter, ClaudeCodeAdapter, CodexAdapter, QoderCNAdapter, SubagentAdapter
 
 
 PLAN_SYSTEM_PROMPT = """You are Smitharness, an AI-native Godot 3D game director and technical producer.
 Observe the current Godot 3D repository, project memory, lessons, and producer goal.
 Produce a small, high-signal Milestone Plan of concrete, independently verifiable tasks (typically 2 to 6 tasks, 15-60 min each).
 Available disciplines: product, tech, blender_3d, audio, ui, godot_dev, qa.
-Available first-class agents: "codex", "qoder-cn".
+Available first-class agents: "codex", "qoder-cn", "antigravity", "claude-code".
 Rules:
 1. Keep tasks focused and ordered with clear dependencies (e.g., blender_3d & audio can run in parallel after product/tech, then godot_dev/ui integrates them).
 2. Always keep Godot 3D assets compatible with WebGL 2.0 (gl_compatibility, low-to-mid poly PBR .glb, local AI .ogg looping BGM & .wav Foley SFX via smitharness-media when available).
@@ -49,7 +49,7 @@ Rules:
       "title": "concise task title",
       "kind": "execute",
       "discipline": "blender_3d | audio | ui | godot_dev | product | tech",
-      "agent": "codex | qoder-cn",
+      "agent": "codex | qoder-cn | antigravity | claude-code",
       "instructions": "exact files to create/modify and verification steps",
       "acceptance_criteria": ["measurable criterion 1", "measurable criterion 2"],
       "depends_on": ["prior-key"]
@@ -67,7 +67,7 @@ Output strict JSON with schema:
   "lessons": [
     {
       "discipline": "blender_3d | audio | ui | godot_dev | qa | product | tech",
-      "agent": "codex | qoder-cn",
+      "agent": "codex | qoder-cn | antigravity | claude-code",
       "symptom": "what went wrong or what feedback was raised",
       "root_cause": "underlying cause",
       "resolution": "concrete fix or pattern to follow",
@@ -98,7 +98,9 @@ class SmitharnessAgent:
         self.client = client
         self.adapters: dict[str, SubagentAdapter] = adapters or {
             "codex": CodexAdapter(cfg.tools.codex),
-            "qoder-cn": QoderCNAdapter(cfg.tools.qoder_cn),
+            "qoder-cn": QoderCNAdapter(cfg.tools.qoder_cn, model=cfg.tools.qoder_cn_model),
+            "antigravity": AntigravityAdapter(cfg.tools.antigravity),
+            "claude-code": ClaudeCodeAdapter(cfg.tools.claude_code),
         }
         self.brain = build_brain(cfg.brain, self.adapters)
         self.merge_queue = MergeQueue(cfg.worktrees_dir)
@@ -124,6 +126,40 @@ class SmitharnessAgent:
             "media_engines": probe_media_engines(self.cfg),
             "agents": agents_status,
         }
+
+    def ping_agents(self, timeout_sec: int = 60) -> dict[str, Any]:
+        """Run a lightweight read-only PONG connectivity check across all registered subagents."""
+        results: dict[str, Any] = {}
+        with tempfile.TemporaryDirectory(prefix="sh-ping-") as td:
+            ping_dir = Path(td)
+            subprocess.run(["git", "init", "-q"], cwd=str(ping_dir), check=False, capture_output=True)
+            for aid, ad in self.adapters.items():
+                st = ad.probe()
+                if not st.installed:
+                    results[aid] = {
+                        "installed": False,
+                        "account": st.account,
+                        "version": st.version,
+                        "ok": False,
+                        "exit_code": 127,
+                        "duration_ms": 0,
+                        "reply": "",
+                        "errors": [f"{aid} CLI not installed"],
+                    }
+                    continue
+                res = ad.run(ping_dir, "Reply with exactly: PONG", read_only=True, timeout_sec=timeout_sec)
+                ok = res.exit_code == 0 and bool(res.final_text.strip())
+                results[aid] = {
+                    "installed": True,
+                    "account": st.account,
+                    "version": st.version,
+                    "ok": ok,
+                    "exit_code": res.exit_code,
+                    "duration_ms": res.duration_ms,
+                    "reply": res.final_text.strip()[:200],
+                    "errors": res.errors[:5],
+                }
+        return results
 
     @staticmethod
     def _cmd_first_line(exe: str, *args: str) -> str:
@@ -313,7 +349,8 @@ class SmitharnessAgent:
         agent_id = task.get("agent") or "codex"
         adapter = self.adapters.get(agent_id)
         if adapter is None:
-            raise RuntimeError(f"Unknown subagent '{agent_id}' (supported: codex, qoder-cn)")
+            supported = ", ".join(self.adapters.keys())
+            raise RuntimeError(f"Unknown subagent '{agent_id}' (supported: {supported})")
 
         wt_dir, base_sha = self.merge_queue.create_worktree(repo_dir, slug, run_id, default_branch=branch)
         emit("system", f"Prepared isolated worktree at {wt_dir.name} (base {base_sha[:8]})")

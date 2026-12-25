@@ -76,7 +76,7 @@ def assemble_task_prompt(
     task: dict[str, Any],
     tools_hint: dict[str, Any],
 ) -> str:
-    """Assemble a concise, high-signal, bounded-context prompt for Codex or Qoder CN."""
+    """Assemble a concise, high-signal, bounded-context prompt for a first-class subagent CLI."""
     ctx = read_repo_context(repo_dir)
     discipline = str(task.get("discipline") or "godot_dev")
     skill_block = load_skill_text(skills_dir, repo_dir, discipline)

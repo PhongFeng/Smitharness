@@ -57,7 +57,7 @@ def extract_json_object(text: str) -> dict[str, Any]:
 
 
 class CLIBrain:
-    """Default zero-API-key Brain backed by already-authenticated Codex CLI or Qoder CN CLI."""
+    """Default zero-API-key Brain backed by an already-authenticated subagent CLI (codex, qoder-cn, antigravity, claude-code)."""
 
     def __init__(self, adapters: dict[str, SubagentAdapter], default_agent: str = "codex") -> None:
         self.adapters = adapters

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 import time
@@ -20,8 +21,10 @@ class CodexAdapter:
         self.command = command
 
     def _resolve_cmd(self) -> str | None:
-        if self.command and Path(self.command).exists():
-            return self.command
+        if self.command:
+            expanded = Path(os.path.expanduser(self.command))
+            if expanded.exists():
+                return str(expanded)
         return shutil.which(self.command or "codex")
 
     def probe(self) -> AgentStatus:

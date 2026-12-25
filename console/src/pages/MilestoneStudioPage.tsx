@@ -6,6 +6,7 @@ import { IconPlus } from '../components/Icons';
 
 const PHASES: LifecyclePhase[] = ['concept', 'prototype', 'vertical_slice', 'production', 'polish', 'live'];
 const DISCIPLINES: Discipline[] = ['product', 'tech', 'blender_3d', 'audio', 'ui', 'godot_dev', 'qa'];
+const AGENTS: AgentID[] = ['codex', 'qoder-cn', 'antigravity', 'claude-code'];
 
 export function MilestoneStudioPage({ project }: { project: Project }) {
   const qc = useQueryClient();
@@ -252,8 +253,11 @@ export function MilestoneStudioPage({ project }: { project: Project }) {
                         setEditablePlan(next);
                       }}
                     >
-                      <option value="codex">codex</option>
-                      <option value="qoder-cn">qoder-cn</option>
+                      {AGENTS.map((a) => (
+                        <option key={a} value={a}>
+                          {a}
+                        </option>
+                      ))}
                     </select>
                   </label>
                 </div>
@@ -416,8 +420,11 @@ export function MilestoneStudioPage({ project }: { project: Project }) {
               <label>
                 规划驱动 Agent CLI
                 <select value={plannerAgent} onChange={(e) => setPlannerAgent(e.target.value as AgentID)}>
-                  <option value="codex">codex</option>
-                  <option value="qoder-cn">qoder-cn</option>
+                  {AGENTS.map((a) => (
+                    <option key={a} value={a}>
+                      {a}
+                    </option>
+                  ))}
                 </select>
               </label>
               <label>

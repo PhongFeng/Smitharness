@@ -14,8 +14,13 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="smitharness-agent", description="Smitharness v2 Godot 3D Game Agent")
     sub = parser.add_subparsers(dest="cmd", required=True)
 
-    p_chk = sub.add_parser("check", help="Probe Codex, Qoder CN, Godot 4, Blender 4.5, Chrome, and GitHub readiness")
+    p_chk = sub.add_parser(
+        "check",
+        help="Probe Codex, Qoder CN, Antigravity, Claude Code, Godot 4, Blender 5.3, Chrome, and GitHub readiness",
+    )
     p_chk.add_argument("--config", required=True)
+    p_chk.add_argument("--ping", action="store_true", help="Also run a live read-only PONG connectivity check per subagent")
+    p_chk.add_argument("--ping-timeout", type=int, default=60, help="Per-agent timeout in seconds for --ping")
 
     p_run = sub.add_parser("run", help="Run the Smitharness Agent daemon connected to control plane")
     p_run.add_argument("--config", required=True)
@@ -33,6 +38,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "check":
         agent = SmitharnessAgent(cfg)
         caps = agent.probe_capabilities()
+        if args.ping:
+            caps["connectivity"] = agent.ping_agents(timeout_sec=args.ping_timeout)
         print(json.dumps(caps, ensure_ascii=False, indent=2))
         return 0
 
