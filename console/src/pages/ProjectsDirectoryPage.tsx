@@ -1,8 +1,14 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api/client';
-import type { Project } from '../api/types';
+import type { EngineID, Project } from '../api/types';
 import { IconPlus } from '../components/Icons';
+
+const ENGINE_LABELS: Record<EngineID, string> = {
+  smitharness: 'Smitharness Engine',
+  godot: 'Godot 4',
+  unreal: 'Unreal 5.9',
+};
 
 export function ProjectsDirectoryPage({ onOpenProject }: { onOpenProject: (p: Project) => void }) {
   const qc = useQueryClient();
@@ -10,6 +16,8 @@ export function ProjectsDirectoryPage({ onOpenProject }: { onOpenProject: (p: Pr
   const [slug, setSlug] = useState('');
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
+  const [engine, setEngine] = useState<EngineID>('smitharness');
+  const [spaceMode, setSpaceMode] = useState<'2d' | '3d' | '2.5d'>('3d');
   const [repoUrl, setRepoUrl] = useState('');
   const [repoVisibility, setRepoVisibility] = useState<'public' | 'private'>('private');
   const [autoCreate, setAutoCreate] = useState(true);
@@ -59,6 +67,10 @@ export function ProjectsDirectoryPage({ onOpenProject }: { onOpenProject: (p: Pr
                   </div>
                 </div>
                 <div className="project-card-badges">
+                  <span className="pill mono">
+                    {ENGINE_LABELS[p.engine || 'godot'] || p.engine || 'Godot 4'}
+                    {p.engine === 'smitharness' && p.engine_config?.space ? ` · ${p.engine_config.space.toUpperCase()}` : ''}
+                  </span>
                   <span className={`pill ${p.bootstrapped ? 'ok' : 'warn'}`}>
                     <span className="dot" />
                     {p.bootstrapped ? '就绪' : '初始化中'}
@@ -118,6 +130,9 @@ export function ProjectsDirectoryPage({ onOpenProject }: { onOpenProject: (p: Pr
                   slug,
                   name,
                   description,
+                  engine,
+                  engine_config: engine === 'smitharness' ? { space: spaceMode } : {},
+                  target_platforms: engine === 'unreal' ? ['win64'] : ['web'],
                   repo_url: repoUrl,
                   repo_visibility: repoVisibility,
                   auto_create_repo: autoCreate,
@@ -139,6 +154,31 @@ export function ProjectsDirectoryPage({ onOpenProject }: { onOpenProject: (p: Pr
                   游戏名称
                   <input value={name} onChange={(e) => setName(e.target.value)} placeholder="项目名称" required />
                 </label>
+              </div>
+              <div className="grid-2">
+                <label>
+                  游戏引擎
+                  <select value={engine} onChange={(e) => setEngine(e.target.value as EngineID)}>
+                    <option value="smitharness">Smitharness Engine（2D/3D/2.5D AI 原生）</option>
+                    <option value="godot">Godot 4（WebGL 3D 开源）</option>
+                    <option value="unreal">Unreal Engine 5.9（高品质多端原生 · 需 UE 节点）</option>
+                  </select>
+                </label>
+                {engine === 'smitharness' ? (
+                  <label>
+                    空间模式
+                    <select value={spaceMode} onChange={(e) => setSpaceMode(e.target.value as '2d' | '3d' | '2.5d')}>
+                      <option value="3d">3D（PBR + Rapier3D）</option>
+                      <option value="2d">2D（Sprite/Tilemap + Rapier2D）</option>
+                      <option value="2.5d">2.5D（3D 场景 + 2D 精灵混合）</option>
+                    </select>
+                  </label>
+                ) : (
+                  <label>
+                    目标分发平台
+                    <input value={engine === 'unreal' ? 'Win64 / macOS / Linux 原生包' : 'WebGL 2.0 在线试玩'} disabled />
+                  </label>
+                )}
               </div>
               <label>
                 一句话定位与玩法说明

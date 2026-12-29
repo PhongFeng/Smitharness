@@ -27,6 +27,13 @@ export function ProjectWorkspace({
             <h1 style={{ fontFamily: 'var(--display)', fontSize: 23, letterSpacing: '-0.025em' }}>
               {project.name}
             </h1>
+            <span className="pill mono">
+              {project.engine === 'smitharness'
+                ? `Smitharness Engine${project.engine_config?.space ? ` · ${String(project.engine_config.space).toUpperCase()}` : ''}`
+                : project.engine === 'unreal'
+                  ? 'Unreal 5.9'
+                  : 'Godot 4'}
+            </span>
             <span className={`pill ${project.bootstrapped ? 'ok' : 'warn'}`}>
               <span className="dot" />
               {project.bootstrapped ? '仓库就绪' : '初始化中'}

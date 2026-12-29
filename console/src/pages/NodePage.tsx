@@ -69,8 +69,20 @@ export function NodePage() {
 
               <div className="grid-4" style={{ marginBottom: 14 }}>
                 <div className="sub-card">
-                  <div className="dim">游戏引擎</div>
-                  <div className="mono" style={{ marginTop: 4 }}>{n.capabilities.godot_version || '未探测'}</div>
+                  <div className="dim">已就绪游戏引擎</div>
+                  <div className="row" style={{ marginTop: 6, gap: 6, flexWrap: 'wrap' }}>
+                    {n.capabilities.engines && Object.keys(n.capabilities.engines).length > 0 ? (
+                      Object.entries(n.capabilities.engines).map(([eid, cap]) => (
+                        <span key={eid} className={`pill mono ${cap.available ? 'ok' : ''}`}>
+                          <span className="dot" />
+                          {eid}
+                          {cap.version ? ` ${cap.version.slice(0, 12)}` : ''}
+                        </span>
+                      ))
+                    ) : (
+                      <span className="mono">{n.capabilities.godot_version || '未探测'}</span>
+                    )}
+                  </div>
                 </div>
                 <div className="sub-card">
                   <div className="dim">建模与动画</div>

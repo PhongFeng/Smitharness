@@ -3,6 +3,7 @@ import type {
   BenchmarkRow,
   Build,
   ComputeNode,
+  EngineID,
   EvolutionProposal,
   Lesson,
   LifecyclePhase,
@@ -75,6 +76,9 @@ export const api = {
     slug: string;
     name: string;
     description: string;
+    engine?: EngineID;
+    engine_config?: Record<string, unknown>;
+    target_platforms?: string[];
     repo_url: string;
     repo_visibility?: 'public' | 'private';
     auto_create_repo: boolean;

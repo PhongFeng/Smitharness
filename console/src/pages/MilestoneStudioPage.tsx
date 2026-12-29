@@ -5,7 +5,7 @@ import type { AgentID, Discipline, LifecyclePhase, Milestone, PlannedTaskSpec, P
 import { IconPlus } from '../components/Icons';
 
 const PHASES: LifecyclePhase[] = ['concept', 'prototype', 'vertical_slice', 'production', 'polish', 'live'];
-const DISCIPLINES: Discipline[] = ['product', 'tech', 'blender_3d', 'audio', 'ui', 'godot_dev', 'qa'];
+const DISCIPLINES: Discipline[] = ['product', 'tech', 'blender_3d', 'audio', 'ui', 'engine_dev', 'godot_dev', 'qa'];
 const AGENTS: AgentID[] = ['codex', 'qoder-cn', 'antigravity', 'claude-code'];
 
 export function MilestoneStudioPage({ project }: { project: Project }) {
@@ -175,7 +175,7 @@ export function MilestoneStudioPage({ project }: { project: Project }) {
                       key: `task-${prev.length + 1}`,
                       title: '新增任务',
                       kind: 'execute',
-                      discipline: 'godot_dev',
+                      discipline: 'engine_dev',
                       agent: activeMs.planner_agent || 'codex',
                       instructions: '',
                       acceptance_criteria: [],

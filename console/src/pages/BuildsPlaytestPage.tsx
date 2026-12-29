@@ -72,7 +72,7 @@ export function BuildsPlaytestPage({ project }: { project?: Project }) {
         </div>
         {verifyMut.isSuccess && (
           <div className="pill ok" style={{ marginBottom: 12 }}>
-            已派发确定性校验任务（零 LLM 消耗），算力节点将自动运行 Blender/Audio/Godot/WebGL 校验并生成新构建。
+            已派发确定性校验任务（零 LLM 消耗），算力节点将自动运行资产/音频/引擎测试与自动化 QA 并生成新构建。
           </div>
         )}
         <table>
@@ -223,6 +223,26 @@ export function BuildsPlaytestPage({ project }: { project?: Project }) {
                 ) : null}
               </div>
             )}
+
+            {current.deliverables?.length ? (
+              <div className="sub-card" style={{ marginTop: 14 }}>
+                <div className="dim" style={{ marginBottom: 8 }}>多平台安装包交付物</div>
+                <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+                  {current.deliverables.map((d, idx) => (
+                    <a
+                      key={`${d.platform}-${idx}`}
+                      className="btn"
+                      href={d.url || (d.artifact_id ? api.artifactContentUrl(d.artifact_id) : '#')}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      {d.label || d.platform}
+                      {d.size_mb ? ` (${d.size_mb.toFixed(1)} MB)` : ''}
+                    </a>
+                  ))}
+                </div>
+              </div>
+            ) : null}
 
             {current.previews?.length ? (
               <div style={{ marginTop: 18 }}>

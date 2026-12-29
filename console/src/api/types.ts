@@ -6,6 +6,8 @@ export type LifecyclePhase =
   | 'polish'
   | 'live';
 
+export type EngineID = 'godot' | 'smitharness' | 'unreal';
+
 export type AgentID = 'codex' | 'qoder-cn' | 'antigravity' | 'claude-code';
 
 export type Discipline =
@@ -14,6 +16,7 @@ export type Discipline =
   | 'blender_3d'
   | 'audio'
   | 'ui'
+  | 'engine_dev'
   | 'godot_dev'
   | 'qa';
 
@@ -34,12 +37,20 @@ export interface AgentStatus {
   quotas?: AgentQuota[];
 }
 
+export interface EngineCapability {
+  available: boolean;
+  version?: string;
+  platforms?: string[];
+  mcp_ready?: boolean;
+}
+
 export interface NodeCapabilities {
   os?: string;
   arch?: string;
   agent_version?: string;
   brain_provider?: string;
   godot_version?: string;
+  engines?: Record<string, EngineCapability>;
   blender_version?: string;
   chrome_ready?: boolean;
   github_ready?: boolean;
@@ -61,6 +72,9 @@ export interface Project {
   slug: string;
   name: string;
   description: string;
+  engine?: EngineID;
+  engine_config?: { space?: '2d' | '3d' | '2.5d'; [k: string]: unknown };
+  target_platforms?: string[];
   repo_url: string;
   repo_visibility?: 'public' | 'private';
   default_branch: string;
@@ -161,6 +175,16 @@ export interface AestheticReview {
   summary?: string;
 }
 
+export interface BuildDeliverable {
+  platform: string;
+  kind?: string;
+  label?: string;
+  url?: string;
+  artifact_id?: string;
+  size_mb?: number;
+  sha256?: string;
+}
+
 export interface Build {
   id: string;
   project_id: string;
@@ -168,7 +192,9 @@ export interface Build {
   run_id?: string;
   git_sha: string;
   web_artifact_id?: string;
+  deliverables?: BuildDeliverable[];
   scorecard: {
+    engine?: EngineID;
     overall_score?: number;
     passed?: boolean;
     dimensions?: Record<string, { score: number; max: number; detail?: unknown; count?: number; passed_count?: number }>;
