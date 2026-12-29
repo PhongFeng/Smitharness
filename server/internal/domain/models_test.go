@@ -73,4 +73,16 @@ func TestNodeSupportsEngineAndLegacyFallback(t *testing.T) {
 	if !reflect.DeepEqual(SupportedEngines(multi), []string{"godot", "smitharness"}) {
 		t.Fatalf("unexpected supported engines: %v", SupportedEngines(multi))
 	}
+
+	ueWin := NodeCapabilities{
+		Engines: map[string]EngineCapability{
+			"unreal": {Available: true, Version: "UE_5.9", Platforms: []string{"win64", "android"}, MCPReady: true},
+		},
+	}
+	if !NodeSupportsEnginePlatform(ueWin, EngineUnreal, "win64") {
+		t.Fatalf("expected UE Win64 node to support win64")
+	}
+	if NodeSupportsEnginePlatform(ueWin, EngineUnreal, "macos") {
+		t.Fatalf("UE Win64 node must not claim macos packaging tasks")
+	}
 }

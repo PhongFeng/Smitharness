@@ -430,11 +430,11 @@ func (s *Store) CreateProject(ctx context.Context, in CreateProjectInput) (domai
 	err = tx.QueryRow(ctx, `
 		INSERT INTO tasks(id, project_id, sequence, title, kind, discipline, agent, instructions, status, payload)
 		VALUES($1,$2,0,$3,'bootstrap','tech','codex',$4,'queued',$5)
-		RETURNING id, project_id, COALESCE(milestone_id,''), sequence, title, kind, discipline, agent, instructions, acceptance_criteria, depends_on, status, base_sha, commit_sha, merged_sha, attempt_count, max_attempts, error_summary, payload, created_at, updated_at
+		RETURNING id, project_id, COALESCE(milestone_id,''), sequence, title, kind, discipline, agent, required_platform, instructions, acceptance_criteria, depends_on, status, base_sha, commit_sha, merged_sha, attempt_count, max_attempts, error_summary, payload, created_at, updated_at
 	`, taskID, p.ID, "Bootstrap "+p.Name+" ("+engLabel+") Repository",
 		fmt.Sprintf("Initialize %s starter repository and push initial commit to %s.", engLabel, p.DefaultBranch),
 		bootstrapPayload).Scan(
-		&t.ID, &t.ProjectID, &t.MilestoneID, &t.Sequence, &t.Title, &t.Kind, &t.Discipline, &t.Agent,
+		&t.ID, &t.ProjectID, &t.MilestoneID, &t.Sequence, &t.Title, &t.Kind, &t.Discipline, &t.Agent, &t.RequiredPlatform,
 		&t.Instructions, &accRaw, &depRaw, &t.Status, &t.BaseSHA, &t.CommitSHA, &t.MergedSHA,
 		&t.AttemptCount, &t.MaxAttempts, &t.ErrorSummary, &payRaw, &t.CreatedAt, &t.UpdatedAt,
 	)
@@ -565,9 +565,9 @@ func (s *Store) CreateMilestoneAndPlan(ctx context.Context, in CreateMilestoneIn
 	err = tx.QueryRow(ctx, `
 		INSERT INTO tasks(id, project_id, milestone_id, sequence, title, kind, discipline, agent, instructions, status, payload)
 		VALUES($1,$2,$3,0,$4,'plan','product',$5,$6,'queued',$7)
-		RETURNING id, project_id, COALESCE(milestone_id,''), sequence, title, kind, discipline, agent, instructions, acceptance_criteria, depends_on, status, base_sha, commit_sha, merged_sha, attempt_count, max_attempts, error_summary, payload, created_at, updated_at
+		RETURNING id, project_id, COALESCE(milestone_id,''), sequence, title, kind, discipline, agent, required_platform, instructions, acceptance_criteria, depends_on, status, base_sha, commit_sha, merged_sha, attempt_count, max_attempts, error_summary, payload, created_at, updated_at
 	`, tID, in.ProjectID, m.ID, "Plan Milestone: "+m.Title, in.PlannerAgent, m.Goal, planPayload).Scan(
-		&t.ID, &t.ProjectID, &t.MilestoneID, &t.Sequence, &t.Title, &t.Kind, &t.Discipline, &t.Agent,
+		&t.ID, &t.ProjectID, &t.MilestoneID, &t.Sequence, &t.Title, &t.Kind, &t.Discipline, &t.Agent, &t.RequiredPlatform,
 		&t.Instructions, &accRaw, &depRaw, &t.Status, &t.BaseSHA, &t.CommitSHA, &t.MergedSHA,
 		&t.AttemptCount, &t.MaxAttempts, &t.ErrorSummary, &payRaw, &t.CreatedAt, &t.UpdatedAt,
 	)
@@ -626,12 +626,13 @@ type PlannedTaskSpec struct {
 	Kind               domain.TaskKind   `json:"kind"`
 	Discipline         domain.Discipline `json:"discipline"`
 	Agent              domain.AgentID    `json:"agent"`
+	RequiredPlatform   string            `json:"required_platform,omitempty"`
 	Instructions       string            `json:"instructions"`
 	AcceptanceCriteria []string          `json:"acceptance_criteria"`
 	DependsOnKeys      []string          `json:"depends_on"`
 }
 
-// ApproveMilestone materializes approved tasks (plus a trailing verify task if none supplied) into the task DAG.
+// ApproveMilestone materializes approved tasks (plus trailing verify task(s) per target platform for native engines) into the task DAG.
 func (s *Store) ApproveMilestone(ctx context.Context, milestoneID string, specs []PlannedTaskSpec) ([]domain.Task, error) {
 	if len(specs) == 0 {
 		return nil, errors.New("at least one task is required to approve milestone")
@@ -646,12 +647,13 @@ func (s *Store) ApproveMilestone(ctx context.Context, milestoneID string, specs 
 	var msPhase domain.LifecyclePhase
 	var currentStatus domain.MilestoneStatus
 	var projEngine domain.EngineID
+	var platRaw []byte
 	if err := tx.QueryRow(ctx, `
-		SELECT m.project_id, m.phase, m.status, p.engine
+		SELECT m.project_id, m.phase, m.status, p.engine, p.target_platforms
 		FROM milestones m
 		JOIN projects p ON p.id = m.project_id
 		WHERE m.id=$1 FOR UPDATE OF m
-	`, milestoneID).Scan(&projectID, &msPhase, &currentStatus, &projEngine); err != nil {
+	`, milestoneID).Scan(&projectID, &msPhase, &currentStatus, &projEngine, &platRaw); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, ErrNotFound
 		}
@@ -660,8 +662,12 @@ func (s *Store) ApproveMilestone(ctx context.Context, milestoneID string, specs 
 	if err := statemachine.ValidateMilestoneTransition(currentStatus, domain.MilestoneActive); err != nil {
 		return nil, err
 	}
+	var targetPlatforms []string
+	_ = json.Unmarshal(platRaw, &targetPlatforms)
+	normEngine := domain.NormalizeEngineID(string(projEngine))
+	targetPlatforms = normalizeTargetPlatforms(normEngine, targetPlatforms)
 
-	// Ensure a trailing verify task exists so every milestone outputs a verifiable game build.
+	// Ensure trailing verify task(s) exist so every milestone outputs verifiable game build(s).
 	hasVerify := false
 	for _, sp := range specs {
 		if sp.Kind == domain.TaskVerify {
@@ -678,17 +684,34 @@ func (s *Store) ApproveMilestone(ctx context.Context, milestoneID string, specs 
 			}
 			allKeys = append(allKeys, k)
 		}
-		engLabel := engineDisplayName(domain.NormalizeEngineID(string(projEngine)))
-		specs = append(specs, PlannedTaskSpec{
-			Key:                "verify-build",
-			Title:              fmt.Sprintf("Verify %s Build & Compute Scorecard", engLabel),
-			Kind:               domain.TaskVerify,
-			Discipline:         domain.DisciplineQA,
-			Agent:              domain.AgentCodex,
-			Instructions:       fmt.Sprintf("Run %s headless checks & tests, validate assets and audio, export playable build, execute automated runtime QA, and publish Scorecard.", engLabel),
-			AcceptanceCriteria: []string{"Engine headless checks and tests pass with zero errors", "Build export succeeds within bundle budget", "Automated runtime QA passes with zero console/runtime errors"},
-			DependsOnKeys:      allKeys,
-		})
+		engLabel := engineDisplayName(normEngine)
+		if normEngine == domain.EngineUnreal {
+			for _, plat := range targetPlatforms {
+				specs = append(specs, PlannedTaskSpec{
+					Key:                "verify-" + plat,
+					Title:              fmt.Sprintf("Verify & Package %s (%s) & Compute Scorecard", engLabel, strings.ToUpper(plat)),
+					Kind:               domain.TaskVerify,
+					Discipline:         domain.DisciplineQA,
+					Agent:              domain.AgentCodex,
+					RequiredPlatform:   plat,
+					Instructions:       fmt.Sprintf("Compile C++, run headless Unreal asset/Automation checks, RunUAT BuildCookRun for %s, upload native deliverable to object storage, capture QA screenshots/video, and publish Scorecard.", plat),
+					AcceptanceCriteria: []string{"UBT C++ build & Unreal headless asset/Automation tests pass", "RunUAT BuildCookRun succeeds for " + plat, "QA screenshots/video and native deliverable uploaded"},
+					DependsOnKeys:      allKeys,
+				})
+			}
+		} else {
+			specs = append(specs, PlannedTaskSpec{
+				Key:                "verify-build",
+				Title:              fmt.Sprintf("Verify %s Build & Compute Scorecard", engLabel),
+				Kind:               domain.TaskVerify,
+				Discipline:         domain.DisciplineQA,
+				Agent:              domain.AgentCodex,
+				RequiredPlatform:   "web",
+				Instructions:       fmt.Sprintf("Run %s headless checks & tests, validate assets and audio, export playable build, execute automated runtime QA, and publish Scorecard.", engLabel),
+				AcceptanceCriteria: []string{"Engine headless checks and tests pass with zero errors", "Build export succeeds within bundle budget", "Automated runtime QA passes with zero console/runtime errors"},
+				DependsOnKeys:      allKeys,
+			})
+		}
 	}
 
 	// Map logical keys to real task IDs.
@@ -732,15 +755,16 @@ func (s *Store) ApproveMilestone(ctx context.Context, milestoneID string, specs 
 		}
 		accBytes, _ := json.Marshal(sp.AcceptanceCriteria)
 		depBytes, _ := json.Marshal(depIDs)
+		reqPlat := strings.ToLower(strings.TrimSpace(sp.RequiredPlatform))
 
 		var t domain.Task
 		var accRaw, depRaw, payRaw []byte
 		err := tx.QueryRow(ctx, `
-			INSERT INTO tasks(id, project_id, milestone_id, sequence, title, kind, discipline, agent, instructions, acceptance_criteria, depends_on, status)
-			VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
-			RETURNING id, project_id, COALESCE(milestone_id,''), sequence, title, kind, discipline, agent, instructions, acceptance_criteria, depends_on, status, base_sha, commit_sha, merged_sha, attempt_count, max_attempts, error_summary, payload, created_at, updated_at
-		`, tID, projectID, milestoneID, i+1, strings.TrimSpace(sp.Title), kind, disc, ag, strings.TrimSpace(sp.Instructions), accBytes, depBytes, initStatus).Scan(
-			&t.ID, &t.ProjectID, &t.MilestoneID, &t.Sequence, &t.Title, &t.Kind, &t.Discipline, &t.Agent,
+			INSERT INTO tasks(id, project_id, milestone_id, sequence, title, kind, discipline, agent, required_platform, instructions, acceptance_criteria, depends_on, status)
+			VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+			RETURNING id, project_id, COALESCE(milestone_id,''), sequence, title, kind, discipline, agent, required_platform, instructions, acceptance_criteria, depends_on, status, base_sha, commit_sha, merged_sha, attempt_count, max_attempts, error_summary, payload, created_at, updated_at
+		`, tID, projectID, milestoneID, i+1, strings.TrimSpace(sp.Title), kind, disc, ag, reqPlat, strings.TrimSpace(sp.Instructions), accBytes, depBytes, initStatus).Scan(
+			&t.ID, &t.ProjectID, &t.MilestoneID, &t.Sequence, &t.Title, &t.Kind, &t.Discipline, &t.Agent, &t.RequiredPlatform,
 			&t.Instructions, &accRaw, &depRaw, &t.Status, &t.BaseSHA, &t.CommitSHA, &t.MergedSHA,
 			&t.AttemptCount, &t.MaxAttempts, &t.ErrorSummary, &payRaw, &t.CreatedAt, &t.UpdatedAt,
 		)
@@ -773,12 +797,12 @@ func (s *Store) ListTasks(ctx context.Context, projectID, milestoneID string) ([
 	var err error
 	if milestoneID != "" {
 		rows, err = s.pool.Query(ctx, `
-			SELECT id, project_id, COALESCE(milestone_id,''), sequence, title, kind, discipline, agent, instructions, acceptance_criteria, depends_on, status, base_sha, commit_sha, merged_sha, attempt_count, max_attempts, error_summary, payload, created_at, updated_at
+			SELECT id, project_id, COALESCE(milestone_id,''), sequence, title, kind, discipline, agent, required_platform, instructions, acceptance_criteria, depends_on, status, base_sha, commit_sha, merged_sha, attempt_count, max_attempts, error_summary, payload, created_at, updated_at
 			FROM tasks WHERE milestone_id=$1 ORDER BY sequence ASC, created_at ASC
 		`, milestoneID)
 	} else {
 		rows, err = s.pool.Query(ctx, `
-			SELECT id, project_id, COALESCE(milestone_id,''), sequence, title, kind, discipline, agent, instructions, acceptance_criteria, depends_on, status, base_sha, commit_sha, merged_sha, attempt_count, max_attempts, error_summary, payload, created_at, updated_at
+			SELECT id, project_id, COALESCE(milestone_id,''), sequence, title, kind, discipline, agent, required_platform, instructions, acceptance_criteria, depends_on, status, base_sha, commit_sha, merged_sha, attempt_count, max_attempts, error_summary, payload, created_at, updated_at
 			FROM tasks WHERE project_id=$1 ORDER BY created_at DESC LIMIT 100
 		`, projectID)
 	}
@@ -790,7 +814,7 @@ func (s *Store) ListTasks(ctx context.Context, projectID, milestoneID string) ([
 	for rows.Next() {
 		var t domain.Task
 		var accRaw, depRaw, payRaw []byte
-		if err := rows.Scan(&t.ID, &t.ProjectID, &t.MilestoneID, &t.Sequence, &t.Title, &t.Kind, &t.Discipline, &t.Agent,
+		if err := rows.Scan(&t.ID, &t.ProjectID, &t.MilestoneID, &t.Sequence, &t.Title, &t.Kind, &t.Discipline, &t.Agent, &t.RequiredPlatform,
 			&t.Instructions, &accRaw, &depRaw, &t.Status, &t.BaseSHA, &t.CommitSHA, &t.MergedSHA,
 			&t.AttemptCount, &t.MaxAttempts, &t.ErrorSummary, &payRaw, &t.CreatedAt, &t.UpdatedAt); err != nil {
 			return nil, err
@@ -804,16 +828,27 @@ func (s *Store) ListTasks(ctx context.Context, projectID, milestoneID string) ([
 }
 
 // EnqueueVerifyTask queues an immediate deterministic Verify build on the project's current main branch (zero LLM cost).
-func (s *Store) EnqueueVerifyTask(ctx context.Context, projectID, milestoneID string) (domain.Task, error) {
+func (s *Store) EnqueueVerifyTask(ctx context.Context, projectID, milestoneID, targetPlatform string) (domain.Task, error) {
 	var msParam any
 	if milestoneID != "" {
 		msParam = milestoneID
 	}
 	var projEngine domain.EngineID
-	if err := s.pool.QueryRow(ctx, `SELECT engine FROM projects WHERE id=$1`, projectID).Scan(&projEngine); err != nil {
+	var platRaw []byte
+	if err := s.pool.QueryRow(ctx, `SELECT engine, target_platforms FROM projects WHERE id=$1`, projectID).Scan(&projEngine, &platRaw); err != nil {
 		projEngine = domain.EngineGodot
 	}
-	engLabel := engineDisplayName(domain.NormalizeEngineID(string(projEngine)))
+	normEngine := domain.NormalizeEngineID(string(projEngine))
+	engLabel := engineDisplayName(normEngine)
+	reqPlat := strings.ToLower(strings.TrimSpace(targetPlatform))
+	if reqPlat == "" {
+		var plats []string
+		_ = json.Unmarshal(platRaw, &plats)
+		plats = normalizeTargetPlatforms(normEngine, plats)
+		if len(plats) > 0 {
+			reqPlat = plats[0]
+		}
+	}
 
 	var t domain.Task
 	var accRaw, depRaw, payRaw []byte
@@ -824,14 +859,15 @@ func (s *Store) EnqueueVerifyTask(ctx context.Context, projectID, milestoneID st
 		"Automated runtime QA passes with zero runtime/console errors",
 	})
 	err := s.pool.QueryRow(ctx, `
-		INSERT INTO tasks(id, project_id, milestone_id, sequence, title, kind, discipline, agent, instructions, acceptance_criteria, status)
-		VALUES($1,$2,$3,998,$4,'verify','qa','codex',$5,$6,'queued')
-		RETURNING id, project_id, COALESCE(milestone_id,''), sequence, title, kind, discipline, agent, instructions, acceptance_criteria, depends_on, status, base_sha, commit_sha, merged_sha, attempt_count, max_attempts, error_summary, payload, created_at, updated_at
+		INSERT INTO tasks(id, project_id, milestone_id, sequence, title, kind, discipline, agent, required_platform, instructions, acceptance_criteria, status)
+		VALUES($1,$2,$3,998,$4,'verify','qa','codex',$5,$6,$7,'queued')
+		RETURNING id, project_id, COALESCE(milestone_id,''), sequence, title, kind, discipline, agent, required_platform, instructions, acceptance_criteria, depends_on, status, base_sha, commit_sha, merged_sha, attempt_count, max_attempts, error_summary, payload, created_at, updated_at
 	`, newID("task"), projectID, msParam,
-		fmt.Sprintf("On-Demand Deterministic %s Build & Scorecard Verify", engLabel),
-		fmt.Sprintf("Run deterministic asset/audio/%s/runtime QA verification and publish Scorecard for current main.", engLabel),
+		fmt.Sprintf("On-Demand Deterministic %s (%s) Build & Scorecard Verify", engLabel, strings.ToUpper(reqPlat)),
+		reqPlat,
+		fmt.Sprintf("Run deterministic asset/audio/%s (%s)/runtime QA verification and publish Scorecard for current main.", engLabel, reqPlat),
 		accBytes).Scan(
-		&t.ID, &t.ProjectID, &t.MilestoneID, &t.Sequence, &t.Title, &t.Kind, &t.Discipline, &t.Agent,
+		&t.ID, &t.ProjectID, &t.MilestoneID, &t.Sequence, &t.Title, &t.Kind, &t.Discipline, &t.Agent, &t.RequiredPlatform,
 		&t.Instructions, &accRaw, &depRaw, &t.Status, &t.BaseSHA, &t.CommitSHA, &t.MergedSHA,
 		&t.AttemptCount, &t.MaxAttempts, &t.ErrorSummary, &payRaw, &t.CreatedAt, &t.UpdatedAt,
 	)
@@ -865,8 +901,8 @@ func (s *Store) RetryTask(ctx context.Context, taskID string) (domain.Task, erro
 	var accRaw, depRaw, payRaw []byte
 	err = tx.QueryRow(ctx, `
 		UPDATE tasks SET status='queued', error_summary='', updated_at=NOW() WHERE id=$1
-		RETURNING id, project_id, COALESCE(milestone_id,''), sequence, title, kind, discipline, agent, instructions, acceptance_criteria, depends_on, status, base_sha, commit_sha, merged_sha, attempt_count, max_attempts, error_summary, payload, created_at, updated_at
-	`, taskID).Scan(&t.ID, &t.ProjectID, &t.MilestoneID, &t.Sequence, &t.Title, &t.Kind, &t.Discipline, &t.Agent,
+		RETURNING id, project_id, COALESCE(milestone_id,''), sequence, title, kind, discipline, agent, required_platform, instructions, acceptance_criteria, depends_on, status, base_sha, commit_sha, merged_sha, attempt_count, max_attempts, error_summary, payload, created_at, updated_at
+	`, taskID).Scan(&t.ID, &t.ProjectID, &t.MilestoneID, &t.Sequence, &t.Title, &t.Kind, &t.Discipline, &t.Agent, &t.RequiredPlatform,
 		&t.Instructions, &accRaw, &depRaw, &t.Status, &t.BaseSHA, &t.CommitSHA, &t.MergedSHA,
 		&t.AttemptCount, &t.MaxAttempts, &t.ErrorSummary, &payRaw, &t.CreatedAt, &t.UpdatedAt)
 	if err != nil {
@@ -951,23 +987,27 @@ func (s *Store) ClaimNextTask(ctx context.Context, nodeID string) (*ClaimedJob, 
 		_ = json.Unmarshal(capsRaw, &nodeCaps)
 	}
 	supportedEngines := domain.SupportedEngines(nodeCaps)
+	supportedPairs := domain.SupportedEnginePlatforms(nodeCaps)
 
 	var t domain.Task
 	var accRaw, depRaw, payRaw []byte
 	err = tx.QueryRow(ctx, `
-		SELECT t.id, t.project_id, COALESCE(t.milestone_id,''), t.sequence, t.title, t.kind, t.discipline, t.agent, t.instructions, t.acceptance_criteria, t.depends_on, t.status, t.base_sha, t.commit_sha, t.merged_sha, t.attempt_count, t.max_attempts, t.error_summary, t.payload, t.created_at, t.updated_at
+		SELECT t.id, t.project_id, COALESCE(t.milestone_id,''), t.sequence, t.title, t.kind, t.discipline, t.agent, t.required_platform, t.instructions, t.acceptance_criteria, t.depends_on, t.status, t.base_sha, t.commit_sha, t.merged_sha, t.attempt_count, t.max_attempts, t.error_summary, t.payload, t.created_at, t.updated_at
 		FROM tasks t
 		JOIN projects p ON p.id = t.project_id
 		WHERE t.status='queued'
 		  AND (
 			t.kind IN ('plan', 'reflect')
 			OR (t.kind = 'execute' AND t.discipline IN ('product', 'blender_3d', 'audio'))
-			OR p.engine = ANY($1::text[])
+			OR (
+				p.engine = ANY($1::text[])
+				AND (t.required_platform = '' OR (p.engine || ':' || t.required_platform) = ANY($2::text[]))
+			)
 		  )
 		ORDER BY CASE t.kind WHEN 'bootstrap' THEN 0 WHEN 'plan' THEN 1 WHEN 'execute' THEN 2 WHEN 'verify' THEN 3 ELSE 4 END, t.created_at ASC
 		FOR UPDATE OF t SKIP LOCKED
 		LIMIT 1
-	`, supportedEngines).Scan(&t.ID, &t.ProjectID, &t.MilestoneID, &t.Sequence, &t.Title, &t.Kind, &t.Discipline, &t.Agent,
+	`, supportedEngines, supportedPairs).Scan(&t.ID, &t.ProjectID, &t.MilestoneID, &t.Sequence, &t.Title, &t.Kind, &t.Discipline, &t.Agent, &t.RequiredPlatform,
 		&t.Instructions, &accRaw, &depRaw, &t.Status, &t.BaseSHA, &t.CommitSHA, &t.MergedSHA,
 		&t.AttemptCount, &t.MaxAttempts, &t.ErrorSummary, &payRaw, &t.CreatedAt, &t.UpdatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -1339,6 +1379,9 @@ func (s *Store) CreateArtifact(ctx context.Context, a domain.Artifact) (domain.A
 	if a.ID == "" {
 		a.ID = newID("art")
 	}
+	if strings.TrimSpace(a.StorageBackend) == "" {
+		a.StorageBackend = "local"
+	}
 	var runID, buildID any
 	if a.RunID != "" {
 		runID = a.RunID
@@ -1347,19 +1390,19 @@ func (s *Store) CreateArtifact(ctx context.Context, a domain.Artifact) (domain.A
 		buildID = a.BuildID
 	}
 	err := s.pool.QueryRow(ctx, `
-		INSERT INTO artifacts(id, project_id, run_id, build_id, kind, filename, media_type, size_bytes, sha256, rel_path)
-		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+		INSERT INTO artifacts(id, project_id, run_id, build_id, kind, filename, media_type, size_bytes, sha256, rel_path, storage_backend, object_key)
+		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
 		RETURNING created_at
-	`, a.ID, a.ProjectID, runID, buildID, a.Kind, a.Filename, a.MediaType, a.SizeBytes, a.SHA256, a.RelPath).Scan(&a.CreatedAt)
+	`, a.ID, a.ProjectID, runID, buildID, a.Kind, a.Filename, a.MediaType, a.SizeBytes, a.SHA256, a.RelPath, a.StorageBackend, a.ObjectKey).Scan(&a.CreatedAt)
 	return a, err
 }
 
 func (s *Store) GetArtifact(ctx context.Context, id string) (domain.Artifact, error) {
 	var a domain.Artifact
 	err := s.pool.QueryRow(ctx, `
-		SELECT id, project_id, COALESCE(run_id,''), COALESCE(build_id,''), kind, filename, media_type, size_bytes, sha256, rel_path, created_at
+		SELECT id, project_id, COALESCE(run_id,''), COALESCE(build_id,''), kind, filename, media_type, size_bytes, sha256, rel_path, storage_backend, object_key, created_at
 		FROM artifacts WHERE id=$1
-	`, id).Scan(&a.ID, &a.ProjectID, &a.RunID, &a.BuildID, &a.Kind, &a.Filename, &a.MediaType, &a.SizeBytes, &a.SHA256, &a.RelPath, &a.CreatedAt)
+	`, id).Scan(&a.ID, &a.ProjectID, &a.RunID, &a.BuildID, &a.Kind, &a.Filename, &a.MediaType, &a.SizeBytes, &a.SHA256, &a.RelPath, &a.StorageBackend, &a.ObjectKey, &a.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.Artifact{}, ErrNotFound
 	}
@@ -1523,9 +1566,9 @@ func (s *Store) SubmitBuildFeedback(ctx context.Context, buildID string, rating 
 		err = tx.QueryRow(ctx, `
 			INSERT INTO tasks(id, project_id, milestone_id, sequence, title, kind, discipline, agent, instructions, status, payload)
 			VALUES($1,$2,$3,999,'Reflect on Playtest & Update Project Memory','reflect','product','codex',$4,'queued',$5)
-			RETURNING id, project_id, COALESCE(milestone_id,''), sequence, title, kind, discipline, agent, instructions, acceptance_criteria, depends_on, status, base_sha, commit_sha, merged_sha, attempt_count, max_attempts, error_summary, payload, created_at, updated_at
+			RETURNING id, project_id, COALESCE(milestone_id,''), sequence, title, kind, discipline, agent, required_platform, instructions, acceptance_criteria, depends_on, status, base_sha, commit_sha, merged_sha, attempt_count, max_attempts, error_summary, payload, created_at, updated_at
 		`, newID("task"), projectID, msParam, fmt.Sprintf("Analyze build %s feedback (rating=%d/5): %s. Distill lessons, update .smitharness/memory.md, and propose skill optimizations if warranted.", buildID, rating, strings.TrimSpace(notes)), payload).Scan(
-			&t.ID, &t.ProjectID, &t.MilestoneID, &t.Sequence, &t.Title, &t.Kind, &t.Discipline, &t.Agent,
+			&t.ID, &t.ProjectID, &t.MilestoneID, &t.Sequence, &t.Title, &t.Kind, &t.Discipline, &t.Agent, &t.RequiredPlatform,
 			&t.Instructions, &accRaw, &depRaw, &t.Status, &t.BaseSHA, &t.CommitSHA, &t.MergedSHA,
 			&t.AttemptCount, &t.MaxAttempts, &t.ErrorSummary, &payRaw, &t.CreatedAt, &t.UpdatedAt,
 		)

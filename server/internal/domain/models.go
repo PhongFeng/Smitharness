@@ -2,6 +2,7 @@ package domain
 
 import (
 	"encoding/json"
+	"strings"
 	"time"
 )
 
@@ -244,6 +245,51 @@ func SupportedEngines(caps NodeCapabilities) []string {
 	return out
 }
 
+// SupportedEnginePlatforms returns normalized "<engine>:<platform>" pairs supported by the node.
+func SupportedEnginePlatforms(caps NodeCapabilities) []string {
+	if len(caps.Engines) == 0 {
+		return []string{string(EngineGodot) + ":web"}
+	}
+	out := make([]string, 0, 8)
+	for _, eng := range []EngineID{EngineGodot, EngineSmitharness, EngineUnreal} {
+		ec, ok := caps.Engines[string(eng)]
+		if !ok || !ec.Available {
+			continue
+		}
+		if len(ec.Platforms) == 0 {
+			for _, dp := range DefaultTargetPlatforms(eng) {
+				out = append(out, string(eng)+":"+dp)
+			}
+			continue
+		}
+		for _, p := range ec.Platforms {
+			p = strings.ToLower(strings.TrimSpace(p))
+			if p != "" {
+				out = append(out, string(eng)+":"+p)
+			}
+		}
+	}
+	return out
+}
+
+// NodeSupportsEnginePlatform reports whether a node supports a specific engine + platform target.
+func NodeSupportsEnginePlatform(caps NodeCapabilities, engine EngineID, platform string) bool {
+	if !NodeSupportsEngine(caps, engine) {
+		return false
+	}
+	plat := strings.ToLower(strings.TrimSpace(platform))
+	if plat == "" {
+		return true
+	}
+	want := string(NormalizeEngineID(string(engine))) + ":" + plat
+	for _, pair := range SupportedEnginePlatforms(caps) {
+		if pair == want {
+			return true
+		}
+	}
+	return false
+}
+
 type AgentStatus struct {
 	Installed bool         `json:"installed"`
 	Account   string       `json:"account,omitempty"`
@@ -306,6 +352,7 @@ type Task struct {
 	Kind               TaskKind        `json:"kind"`
 	Discipline         Discipline      `json:"discipline"`
 	Agent              AgentID         `json:"agent"`
+	RequiredPlatform   string          `json:"required_platform,omitempty"`
 	Instructions       string          `json:"instructions"`
 	AcceptanceCriteria []string        `json:"acceptance_criteria"`
 	DependsOn          []string        `json:"depends_on"`
@@ -348,19 +395,33 @@ type RunEvent struct {
 	CreatedAt time.Time       `json:"created_at"`
 }
 
-// Artifact represents a stored file (web build zip, 3D turntable render, screenshot, audio clip, trace).
+// Artifact represents a stored file (web build zip, native installer, 3D turntable render, screenshot, video, audio clip, trace).
 type Artifact struct {
-	ID        string    `json:"id"`
-	ProjectID string    `json:"project_id"`
-	RunID     string    `json:"run_id,omitempty"`
-	BuildID   string    `json:"build_id,omitempty"`
-	Kind      string    `json:"kind"` // web_build | preview_3d | screenshot | audio | doc | trace
-	Filename  string    `json:"filename"`
-	MediaType string    `json:"media_type"`
-	SizeBytes int64     `json:"size_bytes"`
-	SHA256    string    `json:"sha256"`
-	RelPath   string    `json:"-"`
-	CreatedAt time.Time `json:"created_at"`
+	ID             string    `json:"id"`
+	ProjectID      string    `json:"project_id"`
+	RunID          string    `json:"run_id,omitempty"`
+	BuildID        string    `json:"build_id,omitempty"`
+	Kind           string    `json:"kind"` // web_build | native_build | qa_video | preview_3d | screenshot | audio | doc | trace
+	Filename       string    `json:"filename"`
+	MediaType      string    `json:"media_type"`
+	SizeBytes      int64     `json:"size_bytes"`
+	SHA256         string    `json:"sha256"`
+	RelPath        string    `json:"-"`
+	StorageBackend string    `json:"storage_backend,omitempty"` // local | s3
+	ObjectKey      string    `json:"-"`
+	CreatedAt      time.Time `json:"created_at"`
+}
+
+// BuildDeliverable describes a downloadable platform package attached to a Build.
+type BuildDeliverable struct {
+	Platform   string  `json:"platform"`
+	Kind       string  `json:"kind,omitempty"`
+	Label      string  `json:"label,omitempty"`
+	ArtifactID string  `json:"artifact_id,omitempty"`
+	URL        string  `json:"url,omitempty"`
+	SizeBytes  int64   `json:"size_bytes,omitempty"`
+	SizeMB     float64 `json:"size_mb,omitempty"`
+	SHA256     string  `json:"sha256,omitempty"`
 }
 
 // Build represents a verifiable, playable game build for a milestone.

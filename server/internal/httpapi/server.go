@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
@@ -13,25 +14,44 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/PhongFeng/Smitharness/server/internal/domain"
 	"github.com/PhongFeng/Smitharness/server/internal/play"
+	"github.com/PhongFeng/Smitharness/server/internal/storage"
 	"github.com/PhongFeng/Smitharness/server/internal/store"
 )
 
-const MaxArtifactBytes = 128 << 20 // 128 MiB
+const MaxArtifactBytes = 128 << 20 // 128 MiB local VPS upload cap (larger native builds use S3/R2 presigned direct upload)
 
 type Config struct {
 	OperatorToken string
 	ArtifactDir   string
 	PlayOrigin    string
+	S3            *storage.S3Presigner
+}
+
+type pendingUpload struct {
+	RunID      string
+	ProjectID  string
+	Kind       string
+	Filename   string
+	MediaType  string
+	ObjectKey  string
+	Mode       string // single | multipart
+	UploadID   string
+	ExpectedSZ int64
+	SHA256     string
+	ExpiresAt  time.Time
 }
 
 type Server struct {
-	store *store.Store
-	cfg   Config
-	mux   *http.ServeMux
+	store     *store.Store
+	cfg       Config
+	mux       *http.ServeMux
+	uploadMu  sync.Mutex
+	uploads   map[string]pendingUpload
 }
 
 func New(st *store.Store, cfg Config) *Server {
@@ -39,9 +59,10 @@ func New(st *store.Store, cfg Config) *Server {
 		cfg.PlayOrigin = "https://smitharness.agentrib.com"
 	}
 	s := &Server{
-		store: st,
-		cfg:   cfg,
-		mux:   http.NewServeMux(),
+		store:   st,
+		cfg:     cfg,
+		mux:     http.NewServeMux(),
+		uploads: make(map[string]pendingUpload),
 	}
 	s.routes()
 	return s
@@ -79,6 +100,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/v1/builds", s.requireOperator(s.handleListBuilds))
 	s.mux.HandleFunc("GET /api/v1/builds/{id}", s.requireOperator(s.handleGetBuild))
 	s.mux.HandleFunc("POST /api/v1/builds/{id}/play-ticket", s.requireOperator(s.handleIssuePlayTicket))
+	s.mux.HandleFunc("POST /api/v1/builds/{id}/deliverables/{idx}/download-url", s.requireOperator(s.handleDeliverableDownloadURL))
 	s.mux.HandleFunc("POST /api/v1/builds/{id}/feedback", s.requireOperator(s.handleSubmitFeedback))
 
 	s.mux.HandleFunc("GET /api/v1/artifacts/{id}/content", s.requireOperatorQueryAllowed(s.handleArtifactContent))
@@ -93,6 +115,9 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/v1/node/claim", s.requireNode(s.handleNodeClaim))
 	s.mux.HandleFunc("POST /api/v1/node/runs/{id}/events", s.requireNode(s.handleNodeEvent))
 	s.mux.HandleFunc("POST /api/v1/node/runs/{id}/artifacts", s.requireNode(s.handleNodeUploadArtifact))
+	s.mux.HandleFunc("POST /api/v1/node/runs/{id}/artifacts/presign", s.requireNode(s.handleNodePresignArtifact))
+	s.mux.HandleFunc("POST /api/v1/node/runs/{id}/artifacts/commit", s.requireNode(s.handleNodeCommitArtifact))
+	s.mux.HandleFunc("POST /api/v1/node/runs/{id}/artifacts/abort", s.requireNode(s.handleNodeAbortArtifact))
 	s.mux.HandleFunc("POST /api/v1/node/runs/{id}/complete", s.requireNode(s.handleNodeCompleteRun))
 	s.mux.HandleFunc("GET /api/v1/node/evolution/proposals", s.requireNode(s.handleNodeListProposals))
 
@@ -270,10 +295,11 @@ func (s *Server) handleTriggerVerify(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		MilestoneID string `json:"milestone_id"`
+		MilestoneID    string `json:"milestone_id"`
+		TargetPlatform string `json:"target_platform"`
 	}
 	_ = decodeJSON(r, &body)
-	task, err := s.store.EnqueueVerifyTask(r.Context(), proj.ID, strings.TrimSpace(body.MilestoneID))
+	task, err := s.store.EnqueueVerifyTask(r.Context(), proj.ID, strings.TrimSpace(body.MilestoneID), strings.TrimSpace(body.TargetPlatform))
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
@@ -535,6 +561,85 @@ func (s *Server) handleSubmitFeedback(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"status": "recorded", "reflect_task": task})
 }
 
+func (s *Server) handleDeliverableDownloadURL(w http.ResponseWriter, r *http.Request) {
+	idx, err := strconv.Atoi(r.PathValue("idx"))
+	if err != nil || idx < 0 {
+		writeErr(w, http.StatusBadRequest, "invalid deliverable index")
+		return
+	}
+	b, err := s.store.GetBuild(r.Context(), r.PathValue("id"))
+	if errors.Is(err, store.ErrNotFound) {
+		writeErr(w, http.StatusNotFound, "build not found")
+		return
+	}
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	var deliverables []domain.BuildDeliverable
+	if len(b.Deliverables) > 0 {
+		_ = json.Unmarshal(b.Deliverables, &deliverables)
+	}
+	if idx >= len(deliverables) {
+		writeErr(w, http.StatusNotFound, "deliverable not found")
+		return
+	}
+	del := deliverables[idx]
+	expiresAt := time.Now().UTC().Add(15 * time.Minute)
+	if del.ArtifactID != "" {
+		art, err := s.store.GetArtifact(r.Context(), del.ArtifactID)
+		if errors.Is(err, store.ErrNotFound) {
+			writeErr(w, http.StatusNotFound, "deliverable artifact not found")
+			return
+		}
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		if art.StorageBackend == "s3" {
+			if s.cfg.S3 == nil {
+				writeErr(w, http.StatusServiceUnavailable, "object storage not configured")
+				return
+			}
+			dlURL, err := s.cfg.S3.PresignGetObject(art.ObjectKey, art.Filename, false, 15*time.Minute)
+			if err != nil {
+				writeErr(w, http.StatusInternalServerError, err.Error())
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{
+				"url":        dlURL,
+				"filename":   art.Filename,
+				"platform":   del.Platform,
+				"size_bytes": art.SizeBytes,
+				"sha256":     art.SHA256,
+				"expires_at": expiresAt,
+			})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"url":        fmt.Sprintf("/api/v1/artifacts/%s/content", art.ID),
+			"filename":   art.Filename,
+			"platform":   del.Platform,
+			"size_bytes": art.SizeBytes,
+			"sha256":     art.SHA256,
+			"expires_at": expiresAt,
+		})
+		return
+	}
+	if del.URL != "" {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"url":        del.URL,
+			"filename":   del.Label,
+			"platform":   del.Platform,
+			"size_bytes": del.SizeBytes,
+			"sha256":     del.SHA256,
+			"expires_at": expiresAt,
+		})
+		return
+	}
+	writeErr(w, http.StatusNotFound, "deliverable has no downloadable artifact")
+}
+
 func (s *Server) handleArtifactContent(w http.ResponseWriter, r *http.Request) {
 	art, err := s.store.GetArtifact(r.Context(), r.PathValue("id"))
 	if errors.Is(err, store.ErrNotFound) {
@@ -543,6 +648,20 @@ func (s *Server) handleArtifactContent(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if art.StorageBackend == "s3" {
+		if s.cfg.S3 == nil {
+			writeErr(w, http.StatusServiceUnavailable, "object storage not configured")
+			return
+		}
+		inline := strings.HasPrefix(art.MediaType, "image/") || strings.HasPrefix(art.MediaType, "video/") || strings.HasPrefix(art.MediaType, "audio/")
+		dlURL, err := s.cfg.S3.PresignGetObject(art.ObjectKey, art.Filename, inline, 15*time.Minute)
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		http.Redirect(w, r, dlURL, http.StatusTemporaryRedirect)
 		return
 	}
 	fullPath := filepath.Join(s.cfg.ArtifactDir, filepath.FromSlash(art.RelPath))
@@ -724,14 +843,15 @@ func (s *Server) handleNodeUploadArtifact(w http.ResponseWriter, r *http.Request
 	tmpPath = ""
 
 	art, err := s.store.CreateArtifact(r.Context(), domain.Artifact{
-		ProjectID: projectID,
-		RunID:     runID,
-		Kind:      kind,
-		Filename:  filename,
-		MediaType: mediaType,
-		SizeBytes: written,
-		SHA256:    actualSHA,
-		RelPath:   relPath,
+		ProjectID:      projectID,
+		RunID:          runID,
+		Kind:           kind,
+		Filename:       filename,
+		MediaType:      mediaType,
+		SizeBytes:      written,
+		SHA256:         actualSHA,
+		RelPath:        relPath,
+		StorageBackend: "local",
 	})
 	if err != nil {
 		_ = os.Remove(finalPath)
@@ -739,6 +859,212 @@ func (s *Server) handleNodeUploadArtifact(w http.ResponseWriter, r *http.Request
 		return
 	}
 	writeJSON(w, http.StatusCreated, art)
+}
+
+func (s *Server) handleNodePresignArtifact(w http.ResponseWriter, r *http.Request, _ domain.Node) {
+	if s.cfg.S3 == nil {
+		writeErr(w, http.StatusServiceUnavailable, "object storage not configured for large native builds")
+		return
+	}
+	runID := r.PathValue("id")
+	var body struct {
+		ProjectID     string `json:"project_id"`
+		Kind          string `json:"kind"`
+		Filename      string `json:"filename"`
+		MediaType     string `json:"media_type"`
+		SizeBytes     int64  `json:"size_bytes"`
+		SHA256        string `json:"sha256"`
+		PartSizeBytes int64  `json:"part_size_bytes"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	filename := filepath.Base(strings.TrimSpace(body.Filename))
+	if body.ProjectID == "" || body.Kind == "" || filename == "" || filename == "." || filename == "/" {
+		writeErr(w, http.StatusBadRequest, "project_id, kind, and filename are required")
+		return
+	}
+	if body.SizeBytes <= 0 || body.SizeBytes > storage.MaxExternalBytes {
+		writeErr(w, http.StatusBadRequest, "size_bytes must be between 1 and 10 GiB")
+		return
+	}
+	mediaType := strings.TrimSpace(body.MediaType)
+	if mediaType == "" {
+		mediaType = "application/octet-stream"
+	}
+	partSize := body.PartSizeBytes
+	if partSize < 5<<20 || partSize > 256<<20 {
+		partSize = storage.DefaultPartSizeBytes
+	}
+
+	tokBytes := make([]byte, 16)
+	_, _ = rand.Read(tokBytes)
+	token := hex.EncodeToString(tokBytes)
+	shaPrefix := strings.ToLower(strings.TrimSpace(body.SHA256))
+	if len(shaPrefix) > 12 {
+		shaPrefix = shaPrefix[:12]
+	} else if shaPrefix == "" {
+		shaPrefix = token[:12]
+	}
+	objectKey := fmt.Sprintf("%s/%s/%s_%s", body.ProjectID, runID, shaPrefix, filename)
+	ttl := 2 * time.Hour
+	expiresAt := time.Now().UTC().Add(ttl)
+
+	if body.SizeBytes < partSize {
+		putURL, err := s.cfg.S3.PresignPutObject(objectKey, ttl)
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		s.recordPendingUpload(token, pendingUpload{
+			RunID: runID, ProjectID: body.ProjectID, Kind: body.Kind, Filename: filename,
+			MediaType: mediaType, ObjectKey: objectKey, Mode: "single",
+			ExpectedSZ: body.SizeBytes, SHA256: strings.ToLower(strings.TrimSpace(body.SHA256)), ExpiresAt: expiresAt,
+		})
+		writeJSON(w, http.StatusOK, map[string]any{
+			"mode":           "single",
+			"artifact_token": token,
+			"object_key":     objectKey,
+			"put_url":        putURL,
+			"expires_at":     expiresAt,
+		})
+		return
+	}
+
+	partCount := int((body.SizeBytes + partSize - 1) / partSize)
+	if partCount > storage.MaxMultipartParts {
+		writeErr(w, http.StatusBadRequest, "too many multipart chunks")
+		return
+	}
+	uploadID, err := s.cfg.S3.CreateMultipartUpload(r.Context(), objectKey, mediaType)
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	type partURLSpec struct {
+		PartNumber int    `json:"part_number"`
+		PutURL     string `json:"put_url"`
+	}
+	partURLs := make([]partURLSpec, 0, partCount)
+	for i := 1; i <= partCount; i++ {
+		u, err := s.cfg.S3.PresignUploadPart(objectKey, uploadID, i, ttl)
+		if err != nil {
+			_ = s.cfg.S3.AbortMultipartUpload(r.Context(), objectKey, uploadID)
+			writeErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		partURLs = append(partURLs, partURLSpec{PartNumber: i, PutURL: u})
+	}
+	s.recordPendingUpload(token, pendingUpload{
+		RunID: runID, ProjectID: body.ProjectID, Kind: body.Kind, Filename: filename,
+		MediaType: mediaType, ObjectKey: objectKey, Mode: "multipart", UploadID: uploadID,
+		ExpectedSZ: body.SizeBytes, SHA256: strings.ToLower(strings.TrimSpace(body.SHA256)), ExpiresAt: expiresAt,
+	})
+	writeJSON(w, http.StatusOK, map[string]any{
+		"mode":            "multipart",
+		"artifact_token":  token,
+		"object_key":      objectKey,
+		"upload_id":       uploadID,
+		"part_size_bytes": partSize,
+		"part_urls":       partURLs,
+		"expires_at":      expiresAt,
+	})
+}
+
+func (s *Server) handleNodeCommitArtifact(w http.ResponseWriter, r *http.Request, _ domain.Node) {
+	if s.cfg.S3 == nil {
+		writeErr(w, http.StatusServiceUnavailable, "object storage not configured")
+		return
+	}
+	runID := r.PathValue("id")
+	var body struct {
+		ArtifactToken string                  `json:"artifact_token"`
+		Parts         []storage.CompletedPart `json:"parts"`
+		SHA256        string                  `json:"sha256"`
+		SizeBytes     int64                   `json:"size_bytes"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	pend, ok := s.popPendingUpload(strings.TrimSpace(body.ArtifactToken))
+	if !ok || pend.RunID != runID || time.Now().UTC().After(pend.ExpiresAt) {
+		writeErr(w, http.StatusBadRequest, "invalid or expired artifact_token")
+		return
+	}
+	if pend.Mode == "multipart" {
+		if err := s.cfg.S3.CompleteMultipartUpload(r.Context(), pend.ObjectKey, pend.UploadID, body.Parts); err != nil {
+			writeErr(w, http.StatusBadGateway, err.Error())
+			return
+		}
+	}
+	sha := strings.ToLower(strings.TrimSpace(body.SHA256))
+	if sha == "" {
+		sha = pend.SHA256
+	}
+	sz := body.SizeBytes
+	if sz <= 0 {
+		sz = pend.ExpectedSZ
+	}
+	art, err := s.store.CreateArtifact(r.Context(), domain.Artifact{
+		ProjectID:      pend.ProjectID,
+		RunID:          runID,
+		Kind:           pend.Kind,
+		Filename:       pend.Filename,
+		MediaType:      pend.MediaType,
+		SizeBytes:      sz,
+		SHA256:         sha,
+		RelPath:        pend.ObjectKey,
+		StorageBackend: "s3",
+		ObjectKey:      pend.ObjectKey,
+	})
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusCreated, art)
+}
+
+func (s *Server) handleNodeAbortArtifact(w http.ResponseWriter, r *http.Request, _ domain.Node) {
+	if s.cfg.S3 == nil {
+		writeErr(w, http.StatusServiceUnavailable, "object storage not configured")
+		return
+	}
+	var body struct {
+		ArtifactToken string `json:"artifact_token"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	pend, ok := s.popPendingUpload(strings.TrimSpace(body.ArtifactToken))
+	if ok && pend.Mode == "multipart" && pend.UploadID != "" {
+		_ = s.cfg.S3.AbortMultipartUpload(r.Context(), pend.ObjectKey, pend.UploadID)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"aborted": true})
+}
+
+func (s *Server) recordPendingUpload(token string, u pendingUpload) {
+	s.uploadMu.Lock()
+	defer s.uploadMu.Unlock()
+	now := time.Now().UTC()
+	for k, v := range s.uploads {
+		if now.After(v.ExpiresAt) {
+			delete(s.uploads, k)
+		}
+	}
+	s.uploads[token] = u
+}
+
+func (s *Server) popPendingUpload(token string) (pendingUpload, bool) {
+	s.uploadMu.Lock()
+	defer s.uploadMu.Unlock()
+	u, ok := s.uploads[token]
+	if ok {
+		delete(s.uploads, token)
+	}
+	return u, ok
 }
 
 func (s *Server) handleNodeCompleteRun(w http.ResponseWriter, r *http.Request, node domain.Node) {

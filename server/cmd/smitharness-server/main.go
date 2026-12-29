@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/PhongFeng/Smitharness/server/internal/httpapi"
+	"github.com/PhongFeng/Smitharness/server/internal/storage"
 	"github.com/PhongFeng/Smitharness/server/internal/store"
 )
 
@@ -55,10 +56,28 @@ func main() {
 		}
 	}()
 
+	var s3Presigner *storage.S3Presigner
+	s3Cfg := storage.S3Config{
+		Endpoint:        strings.TrimSpace(os.Getenv("SMITHARNESS_S3_ENDPOINT")),
+		PublicEndpoint:  strings.TrimSpace(os.Getenv("SMITHARNESS_S3_PUBLIC_ENDPOINT")),
+		Region:          envOr("SMITHARNESS_S3_REGION", "auto"),
+		Bucket:          strings.TrimSpace(os.Getenv("SMITHARNESS_S3_BUCKET")),
+		AccessKeyID:     strings.TrimSpace(os.Getenv("SMITHARNESS_S3_ACCESS_KEY_ID")),
+		SecretAccessKey: strings.TrimSpace(os.Getenv("SMITHARNESS_S3_SECRET_ACCESS_KEY")),
+	}
+	if s3Cfg.Enabled() {
+		s3Presigner, err = storage.NewS3Presigner(s3Cfg)
+		if err != nil {
+			log.Fatalf("init S3 presigner: %v", err)
+		}
+		log.Printf("external S3/R2 object storage enabled (bucket=%s)", s3Presigner.Bucket())
+	}
+
 	api := httpapi.New(st, httpapi.Config{
 		OperatorToken: opToken,
 		ArtifactDir:   artDir,
 		PlayOrigin:    playOrigin,
+		S3:            s3Presigner,
 	})
 
 	srv := &http.Server{
