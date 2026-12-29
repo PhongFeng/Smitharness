@@ -26,14 +26,50 @@ func ValidLifecyclePhase(p LifecyclePhase) bool {
 	}
 }
 
+// EngineID identifies the supported game engines.
+type EngineID string
+
+const (
+	EngineGodot       EngineID = "godot"
+	EngineSmitharness EngineID = "smitharness"
+	EngineUnreal      EngineID = "unreal"
+)
+
+func ValidEngineID(e EngineID) bool {
+	switch e {
+	case EngineGodot, EngineSmitharness, EngineUnreal:
+		return true
+	default:
+		return false
+	}
+}
+
+func NormalizeEngineID(raw string) EngineID {
+	switch EngineID(raw) {
+	case EngineGodot, EngineSmitharness, EngineUnreal:
+		return EngineID(raw)
+	default:
+		return EngineGodot
+	}
+}
+
+func DefaultTargetPlatforms(e EngineID) []string {
+	switch e {
+	case EngineUnreal:
+		return []string{"win64"}
+	default:
+		return []string{"web"}
+	}
+}
+
 // TaskKind explicitly classifies the work executed by the Smitharness Agent.
 type TaskKind string
 
 const (
-	TaskBootstrap TaskKind = "bootstrap" // Initialize game Git repo from Godot 3D starter template
+	TaskBootstrap TaskKind = "bootstrap" // Initialize game Git repo from engine starter template
 	TaskPlan      TaskKind = "plan"      // Observe repo & propose Milestone plan
 	TaskExecute   TaskKind = "execute"   // Delegate discipline task to a first-class subagent CLI in worktree
-	TaskVerify    TaskKind = "verify"    // Export Godot 3D Web build & run full automated Scorecard
+	TaskVerify    TaskKind = "verify"    // Verify project, export build & run full automated Scorecard
 	TaskReflect   TaskKind = "reflect"   // Distill lessons, update memory.md, propose skill improvements
 )
 
@@ -55,14 +91,32 @@ const (
 	DisciplineBlender3D Discipline = "blender_3d"
 	DisciplineAudio     Discipline = "audio"
 	DisciplineUI        Discipline = "ui"
-	DisciplineGodotDev  Discipline = "godot_dev"
+	DisciplineEngineDev Discipline = "engine_dev"
+	DisciplineGodotDev  Discipline = "godot_dev" // Legacy alias retained for backward compatibility
 	DisciplineQA        Discipline = "qa"
 )
 
 func ValidDiscipline(d Discipline) bool {
 	switch d {
-	case DisciplineProduct, DisciplineTech, DisciplineBlender3D, DisciplineAudio, DisciplineUI, DisciplineGodotDev, DisciplineQA:
+	case DisciplineProduct, DisciplineTech, DisciplineBlender3D, DisciplineAudio, DisciplineUI, DisciplineEngineDev, DisciplineGodotDev, DisciplineQA:
 		return true
+	default:
+		return false
+	}
+}
+
+// TaskRequiresEngine reports whether a task needs the project's game engine toolchain installed on the node.
+func TaskRequiresEngine(kind TaskKind, disc Discipline) bool {
+	switch kind {
+	case TaskBootstrap, TaskVerify:
+		return true
+	case TaskExecute:
+		switch disc {
+		case DisciplineEngineDev, DisciplineGodotDev, DisciplineUI, DisciplineTech, DisciplineQA:
+			return true
+		default:
+			return false
+		}
 	default:
 		return false
 	}
@@ -144,17 +198,50 @@ type Node struct {
 	CreatedAt   time.Time              `json:"created_at"`
 }
 
+type EngineCapability struct {
+	Available bool     `json:"available"`
+	Version   string   `json:"version,omitempty"`
+	Platforms []string `json:"platforms,omitempty"`
+	MCPReady  bool     `json:"mcp_ready,omitempty"`
+}
+
 type NodeCapabilities struct {
-	OS             string                 `json:"os,omitempty"`
-	Arch           string                 `json:"arch,omitempty"`
-	AgentVersion   string                 `json:"agent_version,omitempty"`
-	BrainProvider  string                 `json:"brain_provider,omitempty"`
-	GodotVersion   string                 `json:"godot_version,omitempty"`
-	BlenderVersion string                 `json:"blender_version,omitempty"`
-	ChromeReady    bool                   `json:"chrome_ready"`
-	GitHubReady    bool                   `json:"github_ready"`
-	MediaEngines   map[string]bool        `json:"media_engines,omitempty"`
-	Agents         map[string]AgentStatus `json:"agents,omitempty"`
+	OS             string                      `json:"os,omitempty"`
+	Arch           string                      `json:"arch,omitempty"`
+	AgentVersion   string                      `json:"agent_version,omitempty"`
+	BrainProvider  string                      `json:"brain_provider,omitempty"`
+	GodotVersion   string                      `json:"godot_version,omitempty"`
+	Engines        map[string]EngineCapability `json:"engines,omitempty"`
+	BlenderVersion string                      `json:"blender_version,omitempty"`
+	ChromeReady    bool                        `json:"chrome_ready"`
+	GitHubReady    bool                        `json:"github_ready"`
+	MediaEngines   map[string]bool             `json:"media_engines,omitempty"`
+	Agents         map[string]AgentStatus      `json:"agents,omitempty"`
+}
+
+// NodeSupportsEngine reports whether a compute node can execute engine-bound tasks for the given engine.
+func NodeSupportsEngine(caps NodeCapabilities, engine EngineID) bool {
+	eng := NormalizeEngineID(string(engine))
+	if len(caps.Engines) > 0 {
+		ec, ok := caps.Engines[string(eng)]
+		return ok && ec.Available
+	}
+	// Backward compatibility: legacy compute nodes only reported godot_version and only execute Godot tasks.
+	return eng == EngineGodot
+}
+
+// SupportedEngines returns the list of engine IDs that the compute node can currently execute.
+func SupportedEngines(caps NodeCapabilities) []string {
+	if len(caps.Engines) == 0 {
+		return []string{string(EngineGodot)}
+	}
+	out := make([]string, 0, len(caps.Engines))
+	for _, eng := range []EngineID{EngineGodot, EngineSmitharness, EngineUnreal} {
+		if ec, ok := caps.Engines[string(eng)]; ok && ec.Available {
+			out = append(out, string(eng))
+		}
+	}
+	return out
 }
 
 type AgentStatus struct {
@@ -172,23 +259,26 @@ type AgentQuota struct {
 	ResetsAt      int64   `json:"resets_at,omitempty"`
 }
 
-// Project represents an individual 3D game with its own Git repository.
+// Project represents an individual game with its own Git repository and target engine.
 type Project struct {
-	ID             string          `json:"id"`
-	Slug           string          `json:"slug"`
-	Name           string          `json:"name"`
-	Description    string          `json:"description"`
-	RepoURL        string          `json:"repo_url"`
-	RepoVisibility string          `json:"repo_visibility"`
-	DefaultBranch  string          `json:"default_branch"`
-	Phase          LifecyclePhase  `json:"phase"`
-	MainSHA        string          `json:"main_sha,omitempty"`
-	AutoCreateRepo bool            `json:"auto_create_repo"`
-	Bootstrapped   bool            `json:"bootstrapped"`
-	MemoryMD       string          `json:"memory_md,omitempty"`
-	DocsSnapshot   json.RawMessage `json:"docs_snapshot,omitempty"`
-	CreatedAt      time.Time       `json:"created_at"`
-	UpdatedAt      time.Time       `json:"updated_at"`
+	ID              string          `json:"id"`
+	Slug            string          `json:"slug"`
+	Name            string          `json:"name"`
+	Description     string          `json:"description"`
+	Engine          EngineID        `json:"engine"`
+	EngineConfig    json.RawMessage `json:"engine_config,omitempty"`
+	TargetPlatforms []string        `json:"target_platforms,omitempty"`
+	RepoURL         string          `json:"repo_url"`
+	RepoVisibility  string          `json:"repo_visibility"`
+	DefaultBranch   string          `json:"default_branch"`
+	Phase           LifecyclePhase  `json:"phase"`
+	MainSHA         string          `json:"main_sha,omitempty"`
+	AutoCreateRepo  bool            `json:"auto_create_repo"`
+	Bootstrapped    bool            `json:"bootstrapped"`
+	MemoryMD        string          `json:"memory_md,omitempty"`
+	DocsSnapshot    json.RawMessage `json:"docs_snapshot,omitempty"`
+	CreatedAt       time.Time       `json:"created_at"`
+	UpdatedAt       time.Time       `json:"updated_at"`
 }
 
 // Milestone groups iterative tasks toward a playable 3D build.
@@ -273,21 +363,22 @@ type Artifact struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 
-// Build represents a verifiable, playable Godot 3D Web build for a milestone.
+// Build represents a verifiable, playable game build for a milestone.
 type Build struct {
-	ID              string          `json:"id"`
-	ProjectID       string          `json:"project_id"`
-	MilestoneID     string          `json:"milestone_id,omitempty"`
-	RunID           string          `json:"run_id,omitempty"`
-	GitSHA          string          `json:"git_sha"`
-	WebArtifactID   string          `json:"web_artifact_id,omitempty"`
-	Scorecard       json.RawMessage `json:"scorecard"`
-	Previews        json.RawMessage `json:"previews,omitempty"`
-	OverallScore    float64         `json:"overall_score"`
-	Passed          bool            `json:"passed"`
-	ProducerRating  *int            `json:"producer_rating,omitempty"`
-	ProducerNotes   string          `json:"producer_notes,omitempty"`
-	CreatedAt       time.Time       `json:"created_at"`
+	ID             string          `json:"id"`
+	ProjectID      string          `json:"project_id"`
+	MilestoneID    string          `json:"milestone_id,omitempty"`
+	RunID          string          `json:"run_id,omitempty"`
+	GitSHA         string          `json:"git_sha"`
+	WebArtifactID  string          `json:"web_artifact_id,omitempty"`
+	Deliverables   json.RawMessage `json:"deliverables,omitempty"`
+	Scorecard      json.RawMessage `json:"scorecard"`
+	Previews       json.RawMessage `json:"previews,omitempty"`
+	OverallScore   float64         `json:"overall_score"`
+	Passed         bool            `json:"passed"`
+	ProducerRating *int            `json:"producer_rating,omitempty"`
+	ProducerNotes  string          `json:"producer_notes,omitempty"`
+	CreatedAt      time.Time       `json:"created_at"`
 }
 
 // PlayTicket grants time-limited browser access to a Web 3D Build.

@@ -90,6 +90,18 @@ func contentTypeFor(name string) string {
 		return "audio/ogg"
 	case ".wav":
 		return "audio/wav"
+	case ".glb":
+		return "model/gltf-binary"
+	case ".gltf":
+		return "model/gltf+json"
+	case ".ktx2":
+		return "image/ktx2"
+	case ".wgsl":
+		return "text/wgsl; charset=utf-8"
+	case ".mp3":
+		return "audio/mpeg"
+	case ".woff2":
+		return "font/woff2"
 	case ".json":
 		return "application/json; charset=utf-8"
 	default:

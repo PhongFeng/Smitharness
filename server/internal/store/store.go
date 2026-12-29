@@ -317,13 +317,16 @@ func (s *Store) GetPublicOverview(ctx context.Context) (domain.PublicOverview, e
 // ---------- Projects ----------
 
 type CreateProjectInput struct {
-	Slug           string
-	Name           string
-	Description    string
-	RepoURL        string
-	RepoVisibility string
-	DefaultBranch  string
-	AutoCreateRepo bool
+	Slug            string
+	Name            string
+	Description     string
+	Engine          domain.EngineID
+	EngineConfig    json.RawMessage
+	TargetPlatforms []string
+	RepoURL         string
+	RepoVisibility  string
+	DefaultBranch   string
+	AutoCreateRepo  bool
 }
 
 func normalizeRepoVisibility(v string) string {
@@ -333,12 +336,51 @@ func normalizeRepoVisibility(v string) string {
 	return "private"
 }
 
+func normalizeTargetPlatforms(engine domain.EngineID, platforms []string) []string {
+	seen := make(map[string]struct{}, len(platforms))
+	out := make([]string, 0, len(platforms))
+	for _, raw := range platforms {
+		p := strings.ToLower(strings.TrimSpace(raw))
+		if p == "" {
+			continue
+		}
+		if _, dup := seen[p]; dup {
+			continue
+		}
+		seen[p] = struct{}{}
+		out = append(out, p)
+	}
+	if len(out) == 0 {
+		return domain.DefaultTargetPlatforms(engine)
+	}
+	return out
+}
+
+func engineDisplayName(e domain.EngineID) string {
+	switch e {
+	case domain.EngineSmitharness:
+		return "Smitharness Engine"
+	case domain.EngineUnreal:
+		return "Unreal Engine 5.9"
+	default:
+		return "Godot 4"
+	}
+}
+
 func (s *Store) CreateProject(ctx context.Context, in CreateProjectInput) (domain.Project, *domain.Task, error) {
 	slug := strings.ToLower(strings.TrimSpace(in.Slug))
 	name := strings.TrimSpace(in.Name)
 	if slug == "" || name == "" {
 		return domain.Project{}, nil, errors.New("slug and name required")
 	}
+	engine := domain.NormalizeEngineID(string(in.Engine))
+	if in.Engine != "" && !domain.ValidEngineID(in.Engine) {
+		return domain.Project{}, nil, fmt.Errorf("unsupported engine: %s", in.Engine)
+	}
+	platforms := normalizeTargetPlatforms(engine, in.TargetPlatforms)
+	platformsJSON, _ := json.Marshal(platforms)
+	engineCfg := defaultJSON(in.EngineConfig, "{}")
+
 	branch := strings.TrimSpace(in.DefaultBranch)
 	if branch == "" {
 		branch = "main"
@@ -352,38 +394,46 @@ func (s *Store) CreateProject(ctx context.Context, in CreateProjectInput) (domai
 	defer func() { _ = tx.Rollback(ctx) }()
 
 	var p domain.Project
-	var docsRaw []byte
+	var docsRaw, engCfgRaw, platRaw []byte
 	err = tx.QueryRow(ctx, `
-		INSERT INTO projects(id, slug, name, description, repo_url, repo_visibility, default_branch, phase, auto_create_repo)
-		VALUES($1,$2,$3,$4,$5,$6,$7,'concept',$8)
-		RETURNING id, slug, name, description, repo_url, repo_visibility, default_branch, phase, main_sha, auto_create_repo, bootstrapped, memory_md, docs_snapshot, created_at, updated_at
-	`, id, slug, name, strings.TrimSpace(in.Description), strings.TrimSpace(in.RepoURL), visibility, branch, in.AutoCreateRepo).Scan(
-		&p.ID, &p.Slug, &p.Name, &p.Description, &p.RepoURL, &p.RepoVisibility, &p.DefaultBranch,
+		INSERT INTO projects(id, slug, name, description, engine, engine_config, target_platforms, repo_url, repo_visibility, default_branch, phase, auto_create_repo)
+		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'concept',$11)
+		RETURNING id, slug, name, description, engine, engine_config, target_platforms, repo_url, repo_visibility, default_branch, phase, main_sha, auto_create_repo, bootstrapped, memory_md, docs_snapshot, created_at, updated_at
+	`, id, slug, name, strings.TrimSpace(in.Description), engine, engineCfg, platformsJSON, strings.TrimSpace(in.RepoURL), visibility, branch, in.AutoCreateRepo).Scan(
+		&p.ID, &p.Slug, &p.Name, &p.Description, &p.Engine, &engCfgRaw, &platRaw, &p.RepoURL, &p.RepoVisibility, &p.DefaultBranch,
 		&p.Phase, &p.MainSHA, &p.AutoCreateRepo, &p.Bootstrapped, &p.MemoryMD, &docsRaw, &p.CreatedAt, &p.UpdatedAt,
 	)
 	if err != nil {
 		return domain.Project{}, nil, err
 	}
+	p.EngineConfig = engCfgRaw
+	_ = json.Unmarshal(platRaw, &p.TargetPlatforms)
 	p.DocsSnapshot = docsRaw
 
-	// Automatically enqueue a bootstrap task so the compute node initializes the Godot 3D starter repo.
+	// Automatically enqueue a bootstrap task so a capable compute node initializes the starter repo.
 	bootstrapPayload, _ := json.Marshal(map[string]any{
 		"slug":             p.Slug,
 		"name":             p.Name,
 		"description":      p.Description,
+		"engine":           p.Engine,
+		"engine_config":    json.RawMessage(defaultJSON(p.EngineConfig, "{}")),
+		"target_platforms": p.TargetPlatforms,
 		"repo_url":         p.RepoURL,
 		"repo_visibility":  p.RepoVisibility,
 		"default_branch":   p.DefaultBranch,
 		"auto_create_repo": p.AutoCreateRepo,
 	})
+	engLabel := engineDisplayName(p.Engine)
 	taskID := newID("task")
 	var t domain.Task
 	var accRaw, depRaw, payRaw []byte
 	err = tx.QueryRow(ctx, `
 		INSERT INTO tasks(id, project_id, sequence, title, kind, discipline, agent, instructions, status, payload)
-		VALUES($1,$2,0,$3,'bootstrap','tech','codex','Initialize Godot 3D Web-ready starter repository and push initial commit to main.','queued',$4)
+		VALUES($1,$2,0,$3,'bootstrap','tech','codex',$4,'queued',$5)
 		RETURNING id, project_id, COALESCE(milestone_id,''), sequence, title, kind, discipline, agent, instructions, acceptance_criteria, depends_on, status, base_sha, commit_sha, merged_sha, attempt_count, max_attempts, error_summary, payload, created_at, updated_at
-	`, taskID, p.ID, "Bootstrap "+p.Name+" Godot 3D Repository", bootstrapPayload).Scan(
+	`, taskID, p.ID, "Bootstrap "+p.Name+" ("+engLabel+") Repository",
+		fmt.Sprintf("Initialize %s starter repository and push initial commit to %s.", engLabel, p.DefaultBranch),
+		bootstrapPayload).Scan(
 		&t.ID, &t.ProjectID, &t.MilestoneID, &t.Sequence, &t.Title, &t.Kind, &t.Discipline, &t.Agent,
 		&t.Instructions, &accRaw, &depRaw, &t.Status, &t.BaseSHA, &t.CommitSHA, &t.MergedSHA,
 		&t.AttemptCount, &t.MaxAttempts, &t.ErrorSummary, &payRaw, &t.CreatedAt, &t.UpdatedAt,
@@ -403,7 +453,7 @@ func (s *Store) CreateProject(ctx context.Context, in CreateProjectInput) (domai
 
 func (s *Store) ListProjects(ctx context.Context) ([]domain.Project, error) {
 	rows, err := s.pool.Query(ctx, `
-		SELECT id, slug, name, description, repo_url, repo_visibility, default_branch, phase, main_sha, auto_create_repo, bootstrapped, memory_md, docs_snapshot, created_at, updated_at
+		SELECT id, slug, name, description, engine, engine_config, target_platforms, repo_url, repo_visibility, default_branch, phase, main_sha, auto_create_repo, bootstrapped, memory_md, docs_snapshot, created_at, updated_at
 		FROM projects ORDER BY updated_at DESC
 	`)
 	if err != nil {
@@ -413,11 +463,13 @@ func (s *Store) ListProjects(ctx context.Context) ([]domain.Project, error) {
 	out := make([]domain.Project, 0)
 	for rows.Next() {
 		var p domain.Project
-		var docsRaw []byte
-		if err := rows.Scan(&p.ID, &p.Slug, &p.Name, &p.Description, &p.RepoURL, &p.RepoVisibility, &p.DefaultBranch,
+		var docsRaw, engCfgRaw, platRaw []byte
+		if err := rows.Scan(&p.ID, &p.Slug, &p.Name, &p.Description, &p.Engine, &engCfgRaw, &platRaw, &p.RepoURL, &p.RepoVisibility, &p.DefaultBranch,
 			&p.Phase, &p.MainSHA, &p.AutoCreateRepo, &p.Bootstrapped, &p.MemoryMD, &docsRaw, &p.CreatedAt, &p.UpdatedAt); err != nil {
 			return nil, err
 		}
+		p.EngineConfig = engCfgRaw
+		_ = json.Unmarshal(platRaw, &p.TargetPlatforms)
 		p.DocsSnapshot = docsRaw
 		out = append(out, p)
 	}
@@ -426,15 +478,17 @@ func (s *Store) ListProjects(ctx context.Context) ([]domain.Project, error) {
 
 func (s *Store) GetProject(ctx context.Context, idOrSlug string) (domain.Project, error) {
 	var p domain.Project
-	var docsRaw []byte
+	var docsRaw, engCfgRaw, platRaw []byte
 	err := s.pool.QueryRow(ctx, `
-		SELECT id, slug, name, description, repo_url, repo_visibility, default_branch, phase, main_sha, auto_create_repo, bootstrapped, memory_md, docs_snapshot, created_at, updated_at
+		SELECT id, slug, name, description, engine, engine_config, target_platforms, repo_url, repo_visibility, default_branch, phase, main_sha, auto_create_repo, bootstrapped, memory_md, docs_snapshot, created_at, updated_at
 		FROM projects WHERE id=$1 OR slug=$1
-	`, idOrSlug).Scan(&p.ID, &p.Slug, &p.Name, &p.Description, &p.RepoURL, &p.RepoVisibility, &p.DefaultBranch,
+	`, idOrSlug).Scan(&p.ID, &p.Slug, &p.Name, &p.Description, &p.Engine, &engCfgRaw, &platRaw, &p.RepoURL, &p.RepoVisibility, &p.DefaultBranch,
 		&p.Phase, &p.MainSHA, &p.AutoCreateRepo, &p.Bootstrapped, &p.MemoryMD, &docsRaw, &p.CreatedAt, &p.UpdatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.Project{}, ErrNotFound
 	}
+	p.EngineConfig = engCfgRaw
+	_ = json.Unmarshal(platRaw, &p.TargetPlatforms)
 	p.DocsSnapshot = docsRaw
 	return p, err
 }
@@ -591,7 +645,13 @@ func (s *Store) ApproveMilestone(ctx context.Context, milestoneID string, specs 
 	var projectID string
 	var msPhase domain.LifecyclePhase
 	var currentStatus domain.MilestoneStatus
-	if err := tx.QueryRow(ctx, `SELECT project_id, phase, status FROM milestones WHERE id=$1 FOR UPDATE`, milestoneID).Scan(&projectID, &msPhase, &currentStatus); err != nil {
+	var projEngine domain.EngineID
+	if err := tx.QueryRow(ctx, `
+		SELECT m.project_id, m.phase, m.status, p.engine
+		FROM milestones m
+		JOIN projects p ON p.id = m.project_id
+		WHERE m.id=$1 FOR UPDATE OF m
+	`, milestoneID).Scan(&projectID, &msPhase, &currentStatus, &projEngine); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, ErrNotFound
 		}
@@ -601,7 +661,7 @@ func (s *Store) ApproveMilestone(ctx context.Context, milestoneID string, specs 
 		return nil, err
 	}
 
-	// Ensure a trailing verify task exists so every milestone outputs a verifiable Godot 3D Web build.
+	// Ensure a trailing verify task exists so every milestone outputs a verifiable game build.
 	hasVerify := false
 	for _, sp := range specs {
 		if sp.Kind == domain.TaskVerify {
@@ -618,14 +678,15 @@ func (s *Store) ApproveMilestone(ctx context.Context, milestoneID string, specs 
 			}
 			allKeys = append(allKeys, k)
 		}
+		engLabel := engineDisplayName(domain.NormalizeEngineID(string(projEngine)))
 		specs = append(specs, PlannedTaskSpec{
-			Key:                "verify-web-3d",
-			Title:              "Export Godot 3D Web Build & Compute Scorecard",
+			Key:                "verify-build",
+			Title:              fmt.Sprintf("Verify %s Build & Compute Scorecard", engLabel),
 			Kind:               domain.TaskVerify,
 			Discipline:         domain.DisciplineQA,
 			Agent:              domain.AgentCodex,
-			Instructions:       "Run Godot headless tests, export WebGL 3D build, validate PBR assets and audio loudness, verify WebGL boot & screenshots in Chrome, and publish Scorecard.",
-			AcceptanceCriteria: []string{"Godot headless check zero errors", "Web export succeeds within bundle budget", "Headless Chrome WebGL boot zero console errors"},
+			Instructions:       fmt.Sprintf("Run %s headless checks & tests, validate assets and audio, export playable build, execute automated runtime QA, and publish Scorecard.", engLabel),
+			AcceptanceCriteria: []string{"Engine headless checks and tests pass with zero errors", "Build export succeeds within bundle budget", "Automated runtime QA passes with zero console/runtime errors"},
 			DependsOnKeys:      allKeys,
 		})
 	}
@@ -653,7 +714,7 @@ func (s *Store) ApproveMilestone(ctx context.Context, milestoneID string, specs 
 		}
 		disc := sp.Discipline
 		if !domain.ValidDiscipline(disc) {
-			disc = domain.DisciplineGodotDev
+			disc = domain.DisciplineEngineDev
 		}
 		ag := sp.Agent
 		if !domain.ValidAgentID(ag) {
@@ -748,19 +809,28 @@ func (s *Store) EnqueueVerifyTask(ctx context.Context, projectID, milestoneID st
 	if milestoneID != "" {
 		msParam = milestoneID
 	}
+	var projEngine domain.EngineID
+	if err := s.pool.QueryRow(ctx, `SELECT engine FROM projects WHERE id=$1`, projectID).Scan(&projEngine); err != nil {
+		projEngine = domain.EngineGodot
+	}
+	engLabel := engineDisplayName(domain.NormalizeEngineID(string(projEngine)))
+
 	var t domain.Task
 	var accRaw, depRaw, payRaw []byte
 	accBytes, _ := json.Marshal([]string{
-		"Blender PBR/skinning/sync checks pass",
+		"3D/2D asset checks pass",
 		"Audio DSP/sync checks pass",
-		"Godot headless tests & Web export succeed",
-		"Chrome WebGL QA passes with zero console errors",
+		engLabel + " headless checks, tests & build export succeed",
+		"Automated runtime QA passes with zero runtime/console errors",
 	})
 	err := s.pool.QueryRow(ctx, `
 		INSERT INTO tasks(id, project_id, milestone_id, sequence, title, kind, discipline, agent, instructions, acceptance_criteria, status)
-		VALUES($1,$2,$3,998,'On-Demand Deterministic Web Build & Scorecard Verify','verify','qa','codex','Run deterministic Blender/Audio/Godot/WebGL verification and publish Scorecard for current main.',$4,'queued')
+		VALUES($1,$2,$3,998,$4,'verify','qa','codex',$5,$6,'queued')
 		RETURNING id, project_id, COALESCE(milestone_id,''), sequence, title, kind, discipline, agent, instructions, acceptance_criteria, depends_on, status, base_sha, commit_sha, merged_sha, attempt_count, max_attempts, error_summary, payload, created_at, updated_at
-	`, newID("task"), projectID, msParam, accBytes).Scan(
+	`, newID("task"), projectID, msParam,
+		fmt.Sprintf("On-Demand Deterministic %s Build & Scorecard Verify", engLabel),
+		fmt.Sprintf("Run deterministic asset/audio/%s/runtime QA verification and publish Scorecard for current main.", engLabel),
+		accBytes).Scan(
 		&t.ID, &t.ProjectID, &t.MilestoneID, &t.Sequence, &t.Title, &t.Kind, &t.Discipline, &t.Agent,
 		&t.Instructions, &accRaw, &depRaw, &t.Status, &t.BaseSHA, &t.CommitSHA, &t.MergedSHA,
 		&t.AttemptCount, &t.MaxAttempts, &t.ErrorSummary, &payRaw, &t.CreatedAt, &t.UpdatedAt,
@@ -865,7 +935,7 @@ func (s *Store) ReapExpiredLeases(ctx context.Context) error {
 	return tx.Commit(ctx)
 }
 
-// ClaimNextTask atomically leases the highest-priority queued task for a node.
+// ClaimNextTask atomically leases the highest-priority queued task that matches the claiming node's engine capabilities.
 func (s *Store) ClaimNextTask(ctx context.Context, nodeID string) (*ClaimedJob, error) {
 	_ = s.ReapExpiredLeases(ctx)
 
@@ -875,16 +945,29 @@ func (s *Store) ClaimNextTask(ctx context.Context, nodeID string) (*ClaimedJob, 
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
+	var capsRaw []byte
+	var nodeCaps domain.NodeCapabilities
+	if err := tx.QueryRow(ctx, `SELECT capabilities FROM nodes WHERE id=$1`, nodeID).Scan(&capsRaw); err == nil {
+		_ = json.Unmarshal(capsRaw, &nodeCaps)
+	}
+	supportedEngines := domain.SupportedEngines(nodeCaps)
+
 	var t domain.Task
 	var accRaw, depRaw, payRaw []byte
 	err = tx.QueryRow(ctx, `
-		SELECT id, project_id, COALESCE(milestone_id,''), sequence, title, kind, discipline, agent, instructions, acceptance_criteria, depends_on, status, base_sha, commit_sha, merged_sha, attempt_count, max_attempts, error_summary, payload, created_at, updated_at
-		FROM tasks
-		WHERE status='queued'
-		ORDER BY CASE kind WHEN 'bootstrap' THEN 0 WHEN 'plan' THEN 1 WHEN 'execute' THEN 2 WHEN 'verify' THEN 3 ELSE 4 END, created_at ASC
-		FOR UPDATE SKIP LOCKED
+		SELECT t.id, t.project_id, COALESCE(t.milestone_id,''), t.sequence, t.title, t.kind, t.discipline, t.agent, t.instructions, t.acceptance_criteria, t.depends_on, t.status, t.base_sha, t.commit_sha, t.merged_sha, t.attempt_count, t.max_attempts, t.error_summary, t.payload, t.created_at, t.updated_at
+		FROM tasks t
+		JOIN projects p ON p.id = t.project_id
+		WHERE t.status='queued'
+		  AND (
+			t.kind IN ('plan', 'reflect')
+			OR (t.kind = 'execute' AND t.discipline IN ('product', 'blender_3d', 'audio'))
+			OR p.engine = ANY($1::text[])
+		  )
+		ORDER BY CASE t.kind WHEN 'bootstrap' THEN 0 WHEN 'plan' THEN 1 WHEN 'execute' THEN 2 WHEN 'verify' THEN 3 ELSE 4 END, t.created_at ASC
+		FOR UPDATE OF t SKIP LOCKED
 		LIMIT 1
-	`).Scan(&t.ID, &t.ProjectID, &t.MilestoneID, &t.Sequence, &t.Title, &t.Kind, &t.Discipline, &t.Agent,
+	`, supportedEngines).Scan(&t.ID, &t.ProjectID, &t.MilestoneID, &t.Sequence, &t.Title, &t.Kind, &t.Discipline, &t.Agent,
 		&t.Instructions, &accRaw, &depRaw, &t.Status, &t.BaseSHA, &t.CommitSHA, &t.MergedSHA,
 		&t.AttemptCount, &t.MaxAttempts, &t.ErrorSummary, &payRaw, &t.CreatedAt, &t.UpdatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -921,15 +1004,17 @@ func (s *Store) ClaimNextTask(ctx context.Context, nodeID string) (*ClaimedJob, 
 	r.Metrics, r.OutputJSON = metricsRaw, outRaw
 
 	var p domain.Project
-	var docsRaw []byte
+	var docsRaw, engCfgRaw, platRaw []byte
 	err = tx.QueryRow(ctx, `
-		SELECT id, slug, name, description, repo_url, repo_visibility, default_branch, phase, main_sha, auto_create_repo, bootstrapped, memory_md, docs_snapshot, created_at, updated_at
+		SELECT id, slug, name, description, engine, engine_config, target_platforms, repo_url, repo_visibility, default_branch, phase, main_sha, auto_create_repo, bootstrapped, memory_md, docs_snapshot, created_at, updated_at
 		FROM projects WHERE id=$1
-	`, t.ProjectID).Scan(&p.ID, &p.Slug, &p.Name, &p.Description, &p.RepoURL, &p.RepoVisibility, &p.DefaultBranch,
+	`, t.ProjectID).Scan(&p.ID, &p.Slug, &p.Name, &p.Description, &p.Engine, &engCfgRaw, &platRaw, &p.RepoURL, &p.RepoVisibility, &p.DefaultBranch,
 		&p.Phase, &p.MainSHA, &p.AutoCreateRepo, &p.Bootstrapped, &p.MemoryMD, &docsRaw, &p.CreatedAt, &p.UpdatedAt)
 	if err != nil {
 		return nil, err
 	}
+	p.EngineConfig = engCfgRaw
+	_ = json.Unmarshal(platRaw, &p.TargetPlatforms)
 	p.DocsSnapshot = docsRaw
 
 	var ms *domain.Milestone
@@ -1032,6 +1117,7 @@ type CompleteRunInput struct {
 type CreateBuildInput struct {
 	GitSHA        string          `json:"git_sha"`
 	WebArtifactID string          `json:"web_artifact_id"`
+	Deliverables  json.RawMessage `json:"deliverables"`
 	Scorecard     json.RawMessage `json:"scorecard"`
 	Previews      json.RawMessage `json:"previews"`
 	OverallScore  float64         `json:"overall_score"`
@@ -1163,9 +1249,10 @@ func (s *Store) CompleteRun(ctx context.Context, runID, nodeID string, in Comple
 			msID = milestoneID
 		}
 		_, err = tx.Exec(ctx, `
-			INSERT INTO builds(id, project_id, milestone_id, run_id, git_sha, web_artifact_id, scorecard, previews, overall_score, passed)
-			VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+			INSERT INTO builds(id, project_id, milestone_id, run_id, git_sha, web_artifact_id, deliverables, scorecard, previews, overall_score, passed)
+			VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
 		`, buildID, projectID, msID, runID, in.BuildInput.GitSHA, webArtID,
+			defaultJSON(in.BuildInput.Deliverables, "[]"),
 			defaultJSON(in.BuildInput.Scorecard, "{}"), defaultJSON(in.BuildInput.Previews, "[]"),
 			in.BuildInput.OverallScore, in.BuildInput.Passed)
 		if err != nil {
@@ -1284,12 +1371,12 @@ func (s *Store) ListBuilds(ctx context.Context, projectID string) ([]domain.Buil
 	var err error
 	if projectID != "" {
 		rows, err = s.pool.Query(ctx, `
-			SELECT id, project_id, COALESCE(milestone_id,''), COALESCE(run_id,''), git_sha, COALESCE(web_artifact_id,''), scorecard, previews, overall_score, passed, producer_rating, producer_notes, created_at
+			SELECT id, project_id, COALESCE(milestone_id,''), COALESCE(run_id,''), git_sha, COALESCE(web_artifact_id,''), deliverables, scorecard, previews, overall_score, passed, producer_rating, producer_notes, created_at
 			FROM builds WHERE project_id=$1 ORDER BY created_at DESC LIMIT 50
 		`, projectID)
 	} else {
 		rows, err = s.pool.Query(ctx, `
-			SELECT id, project_id, COALESCE(milestone_id,''), COALESCE(run_id,''), git_sha, COALESCE(web_artifact_id,''), scorecard, previews, overall_score, passed, producer_rating, producer_notes, created_at
+			SELECT id, project_id, COALESCE(milestone_id,''), COALESCE(run_id,''), git_sha, COALESCE(web_artifact_id,''), deliverables, scorecard, previews, overall_score, passed, producer_rating, producer_notes, created_at
 			FROM builds ORDER BY created_at DESC LIMIT 50
 		`)
 	}
@@ -1300,11 +1387,11 @@ func (s *Store) ListBuilds(ctx context.Context, projectID string) ([]domain.Buil
 	out := make([]domain.Build, 0)
 	for rows.Next() {
 		var b domain.Build
-		var scRaw, prevRaw []byte
-		if err := rows.Scan(&b.ID, &b.ProjectID, &b.MilestoneID, &b.RunID, &b.GitSHA, &b.WebArtifactID, &scRaw, &prevRaw, &b.OverallScore, &b.Passed, &b.ProducerRating, &b.ProducerNotes, &b.CreatedAt); err != nil {
+		var delRaw, scRaw, prevRaw []byte
+		if err := rows.Scan(&b.ID, &b.ProjectID, &b.MilestoneID, &b.RunID, &b.GitSHA, &b.WebArtifactID, &delRaw, &scRaw, &prevRaw, &b.OverallScore, &b.Passed, &b.ProducerRating, &b.ProducerNotes, &b.CreatedAt); err != nil {
 			return nil, err
 		}
-		b.Scorecard, b.Previews = scRaw, prevRaw
+		b.Deliverables, b.Scorecard, b.Previews = delRaw, scRaw, prevRaw
 		out = append(out, b)
 	}
 	return out, rows.Err()
@@ -1312,15 +1399,15 @@ func (s *Store) ListBuilds(ctx context.Context, projectID string) ([]domain.Buil
 
 func (s *Store) GetBuild(ctx context.Context, buildID string) (domain.Build, error) {
 	var b domain.Build
-	var scRaw, prevRaw []byte
+	var delRaw, scRaw, prevRaw []byte
 	err := s.pool.QueryRow(ctx, `
-		SELECT id, project_id, COALESCE(milestone_id,''), COALESCE(run_id,''), git_sha, COALESCE(web_artifact_id,''), scorecard, previews, overall_score, passed, producer_rating, producer_notes, created_at
+		SELECT id, project_id, COALESCE(milestone_id,''), COALESCE(run_id,''), git_sha, COALESCE(web_artifact_id,''), deliverables, scorecard, previews, overall_score, passed, producer_rating, producer_notes, created_at
 		FROM builds WHERE id=$1
-	`, buildID).Scan(&b.ID, &b.ProjectID, &b.MilestoneID, &b.RunID, &b.GitSHA, &b.WebArtifactID, &scRaw, &prevRaw, &b.OverallScore, &b.Passed, &b.ProducerRating, &b.ProducerNotes, &b.CreatedAt)
+	`, buildID).Scan(&b.ID, &b.ProjectID, &b.MilestoneID, &b.RunID, &b.GitSHA, &b.WebArtifactID, &delRaw, &scRaw, &prevRaw, &b.OverallScore, &b.Passed, &b.ProducerRating, &b.ProducerNotes, &b.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.Build{}, ErrNotFound
 	}
-	b.Scorecard, b.Previews = scRaw, prevRaw
+	b.Deliverables, b.Scorecard, b.Previews = delRaw, scRaw, prevRaw
 	return b, err
 }
 

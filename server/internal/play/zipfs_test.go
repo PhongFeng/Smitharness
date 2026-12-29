@@ -19,9 +19,11 @@ func TestServeZipFile(t *testing.T) {
 	}
 	zw := zip.NewWriter(f)
 	entries := map[string]string{
-		"index.html": "<!doctype html><canvas id='canvas'></canvas>",
-		"game.wasm":  "\x00asm\x01\x00\x00\x00",
-		"game.js":    "console.log('godot');",
+		"index.html":        "<!doctype html><canvas id='canvas'></canvas>",
+		"game.wasm":         "\x00asm\x01\x00\x00\x00",
+		"game.js":           "console.log('engine');",
+		"assets/hero.glb":   "glTF",
+		"shaders/main.wgsl": "@vertex fn main() {}",
 	}
 	for name, content := range entries {
 		w, err := zw.Create(name)
@@ -55,6 +57,18 @@ func TestServeZipFile(t *testing.T) {
 	ServeZipFile(rec, httptest.NewRequest(http.MethodGet, "/play/tok/game.wasm", nil), zipPath, "game.wasm")
 	if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "application/wasm" {
 		t.Fatalf("wasm serving failed: code=%d ct=%s", rec.Code, rec.Header().Get("Content-Type"))
+	}
+
+	// GLB & WGSL MIME types (Smitharness Engine Web assets)
+	rec = httptest.NewRecorder()
+	ServeZipFile(rec, httptest.NewRequest(http.MethodGet, "/play/tok/assets/hero.glb", nil), zipPath, "assets/hero.glb")
+	if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "model/gltf-binary" {
+		t.Fatalf("glb serving failed: code=%d ct=%s", rec.Code, rec.Header().Get("Content-Type"))
+	}
+	rec = httptest.NewRecorder()
+	ServeZipFile(rec, httptest.NewRequest(http.MethodGet, "/play/tok/shaders/main.wgsl", nil), zipPath, "shaders/main.wgsl")
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Header().Get("Content-Type"), "text/wgsl") {
+		t.Fatalf("wgsl serving failed: code=%d ct=%s", rec.Code, rec.Header().Get("Content-Type"))
 	}
 
 	// Traversal blocked

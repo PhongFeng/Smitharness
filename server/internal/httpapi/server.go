@@ -212,26 +212,32 @@ func (s *Server) handleListProjects(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Slug           string `json:"slug"`
-		Name           string `json:"name"`
-		Description    string `json:"description"`
-		RepoURL        string `json:"repo_url"`
-		RepoVisibility string `json:"repo_visibility"`
-		DefaultBranch  string `json:"default_branch"`
-		AutoCreateRepo bool   `json:"auto_create_repo"`
+		Slug            string          `json:"slug"`
+		Name            string          `json:"name"`
+		Description     string          `json:"description"`
+		Engine          domain.EngineID `json:"engine"`
+		EngineConfig    json.RawMessage `json:"engine_config"`
+		TargetPlatforms []string        `json:"target_platforms"`
+		RepoURL         string          `json:"repo_url"`
+		RepoVisibility  string          `json:"repo_visibility"`
+		DefaultBranch   string          `json:"default_branch"`
+		AutoCreateRepo  bool            `json:"auto_create_repo"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	proj, bootTask, err := s.store.CreateProject(r.Context(), store.CreateProjectInput{
-		Slug:           body.Slug,
-		Name:           body.Name,
-		Description:    body.Description,
-		RepoURL:        body.RepoURL,
-		RepoVisibility: body.RepoVisibility,
-		DefaultBranch:  body.DefaultBranch,
-		AutoCreateRepo: body.AutoCreateRepo,
+		Slug:            body.Slug,
+		Name:            body.Name,
+		Description:     body.Description,
+		Engine:          body.Engine,
+		EngineConfig:    body.EngineConfig,
+		TargetPlatforms: body.TargetPlatforms,
+		RepoURL:         body.RepoURL,
+		RepoVisibility:  body.RepoVisibility,
+		DefaultBranch:   body.DefaultBranch,
+		AutoCreateRepo:  body.AutoCreateRepo,
 	})
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
