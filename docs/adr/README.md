@@ -16,6 +16,7 @@
 | [ADR-007](007-git-versioned-evolution-and-safe-skill-rollback.md) | Git 版本化项目记忆、结构化经验与可回滚技能进化机制 | `Accepted` | 2026-12-25 | `memory.md`、`lessons.jsonl`、`EvolutionProposal`、一键回滚 |
 | [ADR-008](008-multi-engine-adapter-architecture.md) | 多引擎适配架构（Godot 4 / Smitharness Engine / Unreal Engine 5.9+）与异构节点能力调度 | `Accepted` | 2026-12-29 | `EngineID`、`EngineAdapter`、`engine_dev`、能力匹配调度 |
 | [ADR-009](009-smitharness-engine-2d-3d-ai-native.md) | Smitharness Engine — 2D + 3D + 2.5D 统一 AI 原生游戏引擎架构 | `Accepted` | 2026-12-29 | `engine/`、2D+3D 统一 ECS、Rapier WASM、Semantic Inspector |
+| [ADR-010](010-unreal-5-9-mcp-persistent-workspace-and-object-storage.md) | Unreal Engine 5.9 多平台原生打包、官方 MCP 混合管线与 S3/R2 外置对象存储 | `Proposed` | 2026-12-29 | UE 5.9 MCP、`RunUAT`、持久化工作区、Git LFS、纯 Go SigV4 R2/S3 |
 
 ## 状态定义
 
