@@ -36,3 +36,13 @@ github:
   token_file: ~/.smitharness/github.token
   ssh_key: ~/.ssh/smitharness_github
   visibility: private
+
+# Optional Unreal Engine 5.9+ node settings (SPEC-005):
+# unreal:
+#   engine_root: C:/Program Files/Epic Games/UE_5.9
+#   ddc_dir: ~/.smitharness/ue_ddc
+#   mcp_port: 8000
+#   enable_live_mcp: true
+#   platforms: ["win64", "android"]
+#   build_config: Development
+#   qa_video_sec: 25

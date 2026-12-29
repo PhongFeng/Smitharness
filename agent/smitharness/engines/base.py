@@ -96,7 +96,14 @@ class EngineAdapter(Protocol):
 
     def verify_project(self, cfg: "AgentConfig", repo_dir: Path, timeout_sec: int = 180) -> EngineVerifyResult: ...
 
-    def export_build(self, cfg: "AgentConfig", repo_dir: Path, out_dir: Path, timeout_sec: int = 300) -> EngineExportResult: ...
+    def export_build(
+        self,
+        cfg: "AgentConfig",
+        repo_dir: Path,
+        out_dir: Path,
+        timeout_sec: int = 300,
+        target_platform: str = "",
+    ) -> EngineExportResult: ...
 
     def run_runtime_qa(
         self,

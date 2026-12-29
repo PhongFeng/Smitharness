@@ -27,9 +27,10 @@ class WebQAResult:
     console_errors: list[str] = field(default_factory=list)
     page_errors: list[str] = field(default_factory=list)
     screenshots: list[str] = field(default_factory=list)
+    video_path: str = ""
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        out: dict[str, Any] = {
             "passed": self.passed,
             "load_time_ms": self.load_time_ms,
             "canvas_found": self.canvas_found,
@@ -41,6 +42,9 @@ class WebQAResult:
             "page_errors": self.page_errors[:20],
             "screenshots": self.screenshots,
         }
+        if self.video_path:
+            out["video_path"] = self.video_path
+        return out
 
 
 class _WasmHTTPHandler(http.server.SimpleHTTPRequestHandler):

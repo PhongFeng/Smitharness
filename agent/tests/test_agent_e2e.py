@@ -675,3 +675,139 @@ def test_multi_engine_registry_and_smitharness_engine_lifecycle(tmp_path: Path) 
     ok2, _ = _evaluate_snapshot_assertion(snap, {"entityId": "player", "field": "hp", "op": "eq", "value": 90})
     ok3, _ = _evaluate_snapshot_assertion(snap, {"entityId": "player", "field": "pos.0", "op": "gt", "value": 2.0})
     assert ok1 and ok2 and ok3
+
+
+def test_persistent_merge_queue_preserves_ue_caches_on_merge_and_rollback(tmp_path: Path) -> None:
+    from smitharness.gitops.merge_queue import MergeQueue
+
+    repo = tmp_path / "ue-game"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-b", "main"], cwd=str(repo), check=True, capture_output=True)
+    subprocess.run(["git", "config", "user.name", "Test"], cwd=str(repo), check=True)
+    subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=str(repo), check=True)
+    (repo / ".gitignore").write_text("game/Intermediate/\ngame/DerivedDataCache/\n", encoding="utf-8")
+    (repo / "README.md").write_text("init\n", encoding="utf-8")
+    subprocess.run(["git", "add", "-A"], cwd=str(repo), check=True)
+    subprocess.run(["git", "commit", "-m", "init"], cwd=str(repo), check=True, capture_output=True)
+
+    # Simulate warm UE build & DDC caches that must survive resets/rollbacks
+    inter_file = repo / "game/Intermediate/BuildCache.obj"
+    ddc_file = repo / "game/DerivedDataCache/Boot.ddc"
+    inter_file.parent.mkdir(parents=True, exist_ok=True)
+    ddc_file.parent.mkdir(parents=True, exist_ok=True)
+    inter_file.write_bytes(b"warm-obj-cache")
+    ddc_file.write_bytes(b"warm-ddc-cache")
+
+    mq = MergeQueue(tmp_path / "worktrees")
+
+    # 1. Successful persistent branch merge
+    wt1, _ = mq.prepare_workspace(repo, "ue-game", "run_1", mode="persistent")
+    assert wt1 == repo
+    (wt1 / "feature.cpp").write_text("// ok\n", encoding="utf-8")
+    res = mq.commit_and_merge(repo, wt1, "ue-game", "run_1", "feat: add cpp", mode="persistent")
+    mq.cleanup_worktree(repo, wt1, "ue-game", "run_1", mode="persistent")
+    assert res.merged_sha and (repo / "feature.cpp").exists()
+    assert inter_file.exists() and ddc_file.exists()
+
+    # 2. Failed run -> WIP saved, source cleaned, UE build caches preserved!
+    wt2, _ = mq.prepare_workspace(repo, "ue-game", "run_2", mode="persistent")
+    (wt2 / "broken.cpp").write_text("// broken\n", encoding="utf-8")
+    wip_ref = mq.save_wip_branch(repo, wt2, "ue-game", "task_ue_2", "run_2")
+    assert wip_ref and wip_ref.startswith("wip/task_ue_2@")
+    mq.cleanup_worktree(repo, wt2, "ue-game", "run_2", mode="persistent")
+    assert not (repo / "broken.cpp").exists()
+    assert inter_file.exists() and ddc_file.exists()
+
+
+def test_unreal_5_9_adapter_probe_mcp_bootstrap_and_scorecard(tmp_path: Path) -> None:
+    import platform as _plat
+    from smitharness.config import UnrealConfig
+    from smitharness.engines import (
+        EngineExportResult,
+        EngineVerifyResult,
+        UnrealEngineAdapter,
+        UnrealMCPManager,
+        detect_repo_engine,
+    )
+
+    # Create synthetic UE 5.9 install tree matching host OS binaries
+    ue_root = tmp_path / "UE_5.9"
+    sys_name = _plat.system().lower()
+    if sys_name == "windows":
+        (ue_root / "Engine/Binaries/Win64").mkdir(parents=True)
+        (ue_root / "Engine/Binaries/Win64/UnrealEditor-Cmd.exe").write_text("", encoding="utf-8")
+        (ue_root / "Engine/Build/BatchFiles").mkdir(parents=True)
+        (ue_root / "Engine/Build/BatchFiles/RunUAT.bat").write_text("", encoding="utf-8")
+    elif sys_name == "darwin":
+        (ue_root / "Engine/Binaries/Mac").mkdir(parents=True)
+        (ue_root / "Engine/Binaries/Mac/UnrealEditor-Cmd").write_text("", encoding="utf-8")
+        (ue_root / "Engine/Build/BatchFiles").mkdir(parents=True)
+        (ue_root / "Engine/Build/BatchFiles/RunUAT.sh").write_text("", encoding="utf-8")
+    else:
+        (ue_root / "Engine/Binaries/Linux").mkdir(parents=True)
+        (ue_root / "Engine/Binaries/Linux/UnrealEditor-Cmd").write_text("", encoding="utf-8")
+        (ue_root / "Engine/Build/BatchFiles").mkdir(parents=True)
+        (ue_root / "Engine/Build/BatchFiles/RunUAT.sh").write_text("", encoding="utf-8")
+    (ue_root / "Engine/Plugins/Experimental/ModelContextProtocol").mkdir(parents=True)
+
+    repo_root = Path(__file__).resolve().parents[2]
+    cfg = AgentConfig(
+        state_dir=str(tmp_path / "state"),
+        repo_root=str(repo_root),
+        unreal=UnrealConfig(engine_root=str(ue_root), ddc_dir=str(tmp_path / "ddc"), platforms=["win64", "macos"]),
+    )
+    adapter = UnrealEngineAdapter()
+    cap = adapter.probe(cfg)
+    assert cap.available is True
+    assert cap.mcp_ready is True
+    assert cap.version == "UE_5.9"
+    assert cap.platforms == ["win64", "macos"]
+
+    # MCP config writer for subagents
+    mcp_mgr = UnrealMCPManager(ue_root, port=8000)
+    mcp_file = mcp_mgr.write_project_mcp_config(tmp_path)
+    mcp_data = json.loads(mcp_file.read_text(encoding="utf-8"))
+    assert mcp_data["mcpServers"]["unreal"]["url"] == "http://127.0.0.1:8000/mcp"
+
+    # Bootstrap unreal-5-starter project
+    agent = SmitharnessAgent(cfg, client=None, adapters={"codex": FakeAdapter("codex")})
+    boot = agent.execute_job({
+        "run": {"id": "run_boot_ue"},
+        "task": {"kind": "bootstrap", "title": "Bootstrap UE", "discipline": "tech", "agent": "codex", "instructions": ""},
+        "project": {
+            "id": "proj_ue",
+            "slug": "titan-valkyrie",
+            "name": "Titan Valkyrie",
+            "description": "High-fidelity UE 5.9 action game.",
+            "engine": "unreal",
+            "target_platforms": ["win64", "macos"],
+            "repo_url": "",
+            "default_branch": "main",
+            "phase": "concept",
+            "auto_create_repo": False,
+        },
+    })
+    assert boot["status"] == "succeeded"
+    ue_proj_dir = cfg.projects_dir / "titan-valkyrie"
+    assert detect_repo_engine(ue_proj_dir) == "unreal"
+    assert (ue_proj_dir / "game/Game.uproject").exists()
+    assert (ue_proj_dir / ".gitattributes").exists()
+    assert (ue_proj_dir / "game/Content/Python/init_unreal.py").exists()
+
+    # UE Scorecard dimensions (native_package & runtime_qa)
+    sc = compute_scorecard(
+        engine_verify=EngineVerifyResult(passed=True, import_ok=True, tests_ok=True, engine="unreal"),
+        engine_export=EngineExportResult(
+            passed=True,
+            engine="unreal",
+            bundle_mb=620.5,
+            file_count=1,
+            deliverables=[{"platform": "win64", "kind": "native_build", "label": "Win64 (Development)", "size_mb": 620.5}],
+        ),
+        web_qa=WebQAResult(passed=True, canvas_found=True, canvas_non_blank=True, pixel_stddev=42.0, video_path="qa_playtest.mp4"),
+        art_checks=[],
+        audio_checks=[],
+        engine_id="unreal",
+    )
+    assert sc.passed and sc.overall_score == 100.0
+    assert "unreal_engine" in sc.dimensions and "native_package" in sc.dimensions and "runtime_qa" in sc.dimensions

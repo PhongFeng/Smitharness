@@ -54,6 +54,18 @@ class MediaConfig(BaseModel):
     enable_aesthetic_critic: bool = True
 
 
+class UnrealConfig(BaseModel):
+    """Unreal Engine 5.9+ multi-platform native packaging & official MCP settings."""
+
+    engine_root: str = ""
+    ddc_dir: str = str(Path.home() / ".smitharness/ue_ddc")
+    mcp_port: int = 8000
+    enable_live_mcp: bool = True
+    platforms: list[str] = Field(default_factory=list)
+    build_config: Literal["Development", "Shipping"] = "Development"
+    qa_video_sec: int = 25
+
+
 class AgentConfig(BaseModel):
     server_url: str = "https://smitharness.agentrib.com"
     server_interface: str = ""  # e.g. "en1" on macOS when VPN is active
@@ -67,6 +79,7 @@ class AgentConfig(BaseModel):
     tools: ToolsConfig = Field(default_factory=ToolsConfig)
     github: GitHubConfig = Field(default_factory=GitHubConfig)
     media: MediaConfig = Field(default_factory=MediaConfig)
+    unreal: UnrealConfig = Field(default_factory=UnrealConfig)
 
     @property
     def state_path(self) -> Path:

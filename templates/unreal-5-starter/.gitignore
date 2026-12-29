@@ -1,0 +1,15 @@
+# Unreal Engine generated caches (preserved in persistent workspace, never committed)
+game/Binaries/
+game/Intermediate/
+game/DerivedDataCache/
+game/Saved/
+game/.vs/
+game/.vscode/
+game/.idea/
+*.sln
+*.suo
+*.opensdf
+*.sdf
+*.VC.db
+.mcp.json
+.smitharness-verify/

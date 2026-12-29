@@ -106,6 +106,7 @@ class GodotEngineAdapter:
         repo_dir: Path,
         out_dir: Path,
         timeout_sec: int = 300,
+        target_platform: str = "",
     ) -> EngineExportResult:
         res = export_godot_web(cfg.tools.godot, repo_dir, out_dir, timeout_sec=timeout_sec)
         return EngineExportResult(

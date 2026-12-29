@@ -58,7 +58,8 @@ def compute_scorecard(
     if verify_res.tests_ok:
         engine_score += 12.5
 
-    export_score = 20.0 if export_res.passed else (8.0 if export_res.zip_path else 0.0)
+    has_deliverables = bool(getattr(export_res, "deliverables", None))
+    export_score = 20.0 if export_res.passed else (8.0 if (export_res.zip_path or has_deliverables) else 0.0)
 
     web_score = 0.0
     if web_qa is not None:
@@ -91,6 +92,8 @@ def compute_scorecard(
     )
 
     engine_dim_key = "godot_3d" if resolved_engine == "godot" else f"{resolved_engine}_engine"
+    export_dim_key = "native_package" if resolved_engine == "unreal" else "web_export"
+    qa_dim_key = "runtime_qa" if resolved_engine == "unreal" else "webgl_qa"
     return BuildScorecard(
         engine=resolved_engine,
         overall_score=overall,
@@ -98,8 +101,8 @@ def compute_scorecard(
         aesthetic_review=aesthetic_review,
         dimensions={
             engine_dim_key: {"score": round(engine_score, 1), "max": 25, "detail": verify_res.to_dict()},
-            "web_export": {"score": round(export_score, 1), "max": 20, "detail": export_res.to_dict()},
-            "webgl_qa": {"score": round(web_score, 1), "max": 25, "detail": web_qa.to_dict() if web_qa else None},
+            export_dim_key: {"score": round(export_score, 1), "max": 20, "detail": export_res.to_dict()},
+            qa_dim_key: {"score": round(web_score, 1), "max": 25, "detail": web_qa.to_dict() if web_qa else None},
             "blender_pbr": {
                 "score": round(art_score, 1),
                 "max": 15,

@@ -125,7 +125,12 @@ class ControlPlaneClient:
         kind: str,
         file_path: Path,
         media_type: str = "application/octet-stream",
+        *,
+        prefer_external: bool = False,
     ) -> dict[str, Any]:
+        size_bytes = file_path.stat().st_size
+        if prefer_external or size_bytes > (100 << 20):
+            return self.upload_large_artifact(run_id, project_id, kind, file_path, media_type=media_type)
         data = file_path.read_bytes()
         sha = hashlib.sha256(data).hexdigest()
         resp = self._client.post(
@@ -143,6 +148,97 @@ class ControlPlaneClient:
         )
         resp.raise_for_status()
         return resp.json()
+
+    @staticmethod
+    def _sha256_streaming(file_path: Path) -> str:
+        h = hashlib.sha256()
+        with file_path.open("rb") as f:
+            for chunk in iter(lambda: f.read(1 << 20), b""):
+                h.update(chunk)
+        return h.hexdigest()
+
+    def upload_large_artifact(
+        self,
+        run_id: str,
+        project_id: str,
+        kind: str,
+        file_path: Path,
+        media_type: str = "application/octet-stream",
+        part_size_bytes: int = 64 << 20,
+    ) -> dict[str, Any]:
+        """Upload large native installers or QA videos directly to S3/R2 via presigned single or multipart PUTs."""
+        import time
+
+        size_bytes = file_path.stat().st_size
+        sha = self._sha256_streaming(file_path)
+        presign_resp = self._client.post(
+            f"/api/v1/node/runs/{run_id}/artifacts/presign",
+            json={
+                "project_id": project_id,
+                "kind": kind,
+                "filename": file_path.name,
+                "media_type": media_type,
+                "size_bytes": size_bytes,
+                "sha256": sha,
+                "part_size_bytes": part_size_bytes,
+            },
+            timeout=60.0,
+        )
+        presign_resp.raise_for_status()
+        plan = presign_resp.json()
+        token = plan["artifact_token"]
+        mode = plan.get("mode", "single")
+
+        def _put_with_retry(url: str, data: bytes) -> str:
+            last_exc: Exception | None = None
+            for attempt in range(3):
+                try:
+                    with httpx.Client(timeout=httpx.Timeout(30.0, read=120.0, write=300.0)) as direct:
+                        r = direct.put(url, content=data)
+                        r.raise_for_status()
+                        return r.headers.get("ETag", "").strip()
+                except Exception as exc:
+                    last_exc = exc
+                    time.sleep(1.5 * (2**attempt))
+            raise RuntimeError(f"Direct object storage PUT failed after 3 retries: {last_exc}")
+
+        try:
+            parts_out: list[dict[str, Any]] = []
+            if mode == "single":
+                _put_with_retry(plan["put_url"], file_path.read_bytes())
+            else:
+                chunk_size = int(plan.get("part_size_bytes") or part_size_bytes)
+                part_urls = plan.get("part_urls") or []
+                with file_path.open("rb") as f:
+                    for item in part_urls:
+                        chunk = f.read(chunk_size)
+                        if not chunk:
+                            break
+                        etag = _put_with_retry(item["put_url"], chunk)
+                        parts_out.append({"part_number": int(item["part_number"]), "etag": etag})
+
+            commit_resp = self._client.post(
+                f"/api/v1/node/runs/{run_id}/artifacts/commit",
+                json={
+                    "artifact_token": token,
+                    "parts": parts_out,
+                    "sha256": sha,
+                    "size_bytes": size_bytes,
+                },
+                timeout=60.0,
+            )
+            commit_resp.raise_for_status()
+            return commit_resp.json()
+        except Exception:
+            try:
+                self._client.post(
+                    f"/api/v1/node/runs/{run_id}/artifacts/abort",
+                    json={"artifact_token": token},
+                    timeout=15.0,
+                )
+            except Exception:
+                pass
+            raise
 
     def complete_run(self, run_id: str, payload: dict[str, Any]) -> dict[str, Any]:
         resp = self._client.post(f"/api/v1/node/runs/{run_id}/complete", json=payload, timeout=60.0)

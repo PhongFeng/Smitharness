@@ -188,6 +188,7 @@ class SmitharnessEngineAdapter:
         repo_dir: Path,
         out_dir: Path,
         timeout_sec: int = 300,
+        target_platform: str = "",
     ) -> EngineExportResult:
         cmd, _ = self._resolve_cli(cfg)
         if not cmd:

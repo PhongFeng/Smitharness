@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import platform
 import shutil
 import subprocess
@@ -13,7 +14,7 @@ from typing import Any
 from smitharness import __version__
 from smitharness.client import ControlPlaneClient
 from smitharness.config import AgentConfig
-from smitharness.engines import EngineAdapter, all_engine_adapters, get_engine_adapter
+from smitharness.engines import EngineAdapter, UnrealEngineAdapter, all_engine_adapters, get_engine_adapter
 from smitharness.evolution.critic import AestheticReviewResult, run_multimodal_aesthetic_critic
 from smitharness.evolution.memory import append_lessons, read_memory, write_memory
 from smitharness.evolution.scorecard import compute_scorecard
@@ -378,9 +379,30 @@ class SmitharnessAgent:
             supported = ", ".join(self.adapters.keys())
             raise RuntimeError(f"Unknown subagent '{agent_id}' (supported: {supported})")
 
-        wt_dir, base_sha = self.merge_queue.create_worktree(repo_dir, slug, run_id, default_branch=branch)
-        emit("system", f"Prepared isolated worktree at {wt_dir.name} (base {base_sha[:8]})")
+        ws_mode = engine_adapter.workspace_mode
+        wt_dir, base_sha = self.merge_queue.prepare_workspace(
+            repo_dir, slug, run_id, default_branch=branch, mode=ws_mode
+        )
+        emit("system", f"Prepared {ws_mode} workspace at {wt_dir.name} (base {base_sha[:8]})")
+        mcp_mgr = None
+        temp_mcp_file: Path | None = None
+        prev_unreal_mcp_env = os.environ.get("UNREAL_MCP_URL")
         try:
+            if (
+                isinstance(engine_adapter, UnrealEngineAdapter)
+                and self.cfg.unreal.enable_live_mcp
+                and task.get("discipline") in ("engine_dev", "godot_dev", "ui", "tech")
+            ):
+                uproject = engine_adapter.find_uproject(wt_dir)
+                mcp_mgr = engine_adapter.make_mcp_manager(self.cfg)
+                if mcp_mgr and uproject:
+                    if mcp_mgr.start_for_project(uproject, emit=lambda k, m: emit(k, m)):
+                        if not (wt_dir / ".mcp.json").exists():
+                            temp_mcp_file = mcp_mgr.write_project_mcp_config(wt_dir)
+                        os.environ["UNREAL_MCP_URL"] = mcp_mgr.endpoint_url
+                    else:
+                        emit("system", "UE 5.9 live MCP unavailable; continuing in headless C++/Python mode")
+
             prompt = assemble_task_prompt(
                 repo_dir=wt_dir,
                 skills_dir=self.cfg.skills_dir,
@@ -403,8 +425,17 @@ class SmitharnessAgent:
                 timeout_sec=self.cfg.task_timeout_sec,
                 emit=lambda k, m: emit(k, m),
             )
+            # Release live Editor .uasset locks and strip temp .mcp.json before headless gates & Git commit
+            if mcp_mgr is not None:
+                mcp_mgr.stop_gracefully()
+            if temp_mcp_file is not None and temp_mcp_file.exists():
+                temp_mcp_file.unlink(missing_ok=True)
+                temp_mcp_file = None
+
             if res.exit_code != 0:
-                wip_ref = self.merge_queue.save_wip_branch(repo_dir, wt_dir, slug, task["id"], run_id)
+                wip_ref = self.merge_queue.save_wip_branch(
+                    repo_dir, wt_dir, slug, task["id"], run_id, default_branch=branch
+                )
                 if wip_ref:
                     emit("system", f"Preserved partial worktree snapshot on recovery branch {wip_ref}")
                 err_text = "; ".join(res.errors) or f"{agent_id} exited {res.exit_code}"
@@ -438,6 +469,7 @@ class SmitharnessAgent:
                 run_id,
                 commit_message=f"{task['discipline']}: {task['title']} ({agent_id})",
                 default_branch=branch,
+                mode=ws_mode,
             )
             ctx = read_repo_context(repo_dir)
             emit("system", f"Merged commit {merge.merged_sha[:8]} into {branch} (pushed={merge.pushed}, files={len(merge.changed_files)})")
@@ -459,7 +491,15 @@ class SmitharnessAgent:
                 "output_json": {"changed_files": merge.changed_files, "previews": gate_artifacts},
             }
         finally:
-            self.merge_queue.cleanup_worktree(repo_dir, wt_dir, slug, run_id)
+            if mcp_mgr is not None:
+                mcp_mgr.stop_gracefully()
+            if temp_mcp_file is not None and temp_mcp_file.exists():
+                temp_mcp_file.unlink(missing_ok=True)
+            if prev_unreal_mcp_env is None:
+                os.environ.pop("UNREAL_MCP_URL", None)
+            else:
+                os.environ["UNREAL_MCP_URL"] = prev_unreal_mcp_env
+            self.merge_queue.cleanup_worktree(repo_dir, wt_dir, slug, run_id, default_branch=branch, mode=ws_mode)
 
     def _verify_discipline_gate(
         self,
@@ -534,7 +574,10 @@ class SmitharnessAgent:
     ) -> dict[str, Any]:
         slug = project["slug"]
         branch = project.get("default_branch", "main")
-        wt_dir, base_sha = self.merge_queue.create_worktree(repo_dir, slug, run_id, default_branch=branch)
+        ws_mode = engine_adapter.workspace_mode
+        wt_dir, base_sha = self.merge_queue.prepare_workspace(
+            repo_dir, slug, run_id, default_branch=branch, mode=ws_mode
+        )
         tmp_out = Path(tempfile.mkdtemp(prefix=f"sh-verify-{run_id}-"))
         try:
             emit("harness", "Step 1/4: Verifying 3D PBR assets & rendering turntables")
@@ -548,9 +591,10 @@ class SmitharnessAgent:
             emit("harness", "Step 2/4: Verifying audio assets")
             audio_checks = verify_audio_directory(wt_dir, game_audio_rel=engine_adapter.asset_audio_rel)
 
-            emit("harness", f"Step 3/4: Running {engine_adapter.display_name} headless checks, tests & build export")
+            req_plat = str(task.get("required_platform") or "").strip().lower()
+            emit("harness", f"Step 3/4: Running {engine_adapter.display_name} headless checks, tests & build export ({req_plat or 'default'})")
             engine_res = engine_adapter.verify_project(self.cfg, wt_dir)
-            export_res = engine_adapter.export_build(self.cfg, wt_dir, tmp_out)
+            export_res = engine_adapter.export_build(self.cfg, wt_dir, tmp_out, target_platform=req_plat)
 
             web_qa_res = None
             if export_res.passed:
@@ -593,8 +637,9 @@ class SmitharnessAgent:
             )
             emit("harness", f"Build Scorecard: {scorecard.overall_score:.1f}/100 (passed={scorecard.passed})")
 
-            # Upload Web build ZIP and multimodal previews
+            # Upload Web build ZIP, S3/R2 native deliverables, QA video, and multimodal previews
             web_artifact_id = ""
+            uploaded_deliverables: list[dict[str, Any]] = []
             previews: list[dict[str, Any]] = []
             if self.client is not None:
                 if export_res.zip_path and Path(export_res.zip_path).exists():
@@ -602,12 +647,29 @@ class SmitharnessAgent:
                         run_id, project["id"], "web_build", Path(export_res.zip_path), "application/zip"
                     )
                     web_artifact_id = art["id"]
+                for deliv in export_res.deliverables or []:
+                    item = dict(deliv)
+                    lp_str = str(item.pop("local_path", "") or "")
+                    if lp_str and Path(lp_str).exists():
+                        lp = Path(lp_str)
+                        mt = "application/vnd.android.package-archive" if lp.suffix == ".apk" else (
+                            "application/gzip" if lp.name.endswith(".tar.gz") else "application/zip"
+                        )
+                        art = self.client.upload_large_artifact(
+                            run_id, project["id"], str(item.get("kind") or "native_build"), lp, media_type=mt
+                        )
+                        item["artifact_id"] = art["id"]
+                    uploaded_deliverables.append(item)
                 if web_qa_res:
                     for shot in web_qa_res.screenshots:
                         p = Path(shot)
                         if p.exists():
                             a = self.client.upload_artifact(run_id, project["id"], "screenshot", p, "image/png")
                             previews.append({"artifact_id": a["id"], "kind": "screenshot", "label": p.name})
+                    if web_qa_res.video_path and Path(web_qa_res.video_path).exists():
+                        vp = Path(web_qa_res.video_path)
+                        va = self.client.upload_artifact(run_id, project["id"], "qa_video", vp, "video/mp4")
+                        previews.append({"artifact_id": va["id"], "kind": "qa_video", "label": vp.name})
                 for ac in art_checks:
                     if ac.preview_png:
                         p = wt_dir / ac.preview_png
@@ -630,6 +692,10 @@ class SmitharnessAgent:
                         if sp.exists():
                             a = self.client.upload_artifact(run_id, project["id"], "spectrogram", sp, "image/png")
                             previews.append({"artifact_id": a["id"], "kind": "spectrogram", "label": sp.name})
+            else:
+                uploaded_deliverables = [
+                    {k: v for k, v in d.items() if k != "local_path"} for d in (export_res.deliverables or [])
+                ]
 
             # Save scorecard into .smitharness/evals/ and merge so eval history lives in Git
             evals_dir = wt_dir / ".smitharness" / "evals"
@@ -638,7 +704,13 @@ class SmitharnessAgent:
                 json.dumps(scorecard.to_dict(), ensure_ascii=False, indent=2), encoding="utf-8"
             )
             merge = self.merge_queue.commit_and_merge(
-                repo_dir, wt_dir, slug, run_id, f"eval: record build scorecard ({scorecard.overall_score:.1f}/100)", default_branch=branch
+                repo_dir,
+                wt_dir,
+                slug,
+                run_id,
+                f"eval: record build scorecard ({scorecard.overall_score:.1f}/100)",
+                default_branch=branch,
+                mode=ws_mode,
             )
 
             return {
@@ -651,7 +723,7 @@ class SmitharnessAgent:
                 "build": {
                     "git_sha": base_sha,
                     "web_artifact_id": web_artifact_id,
-                    "deliverables": export_res.deliverables,
+                    "deliverables": uploaded_deliverables,
                     "scorecard": scorecard.to_dict(),
                     "previews": previews,
                     "overall_score": scorecard.overall_score,
@@ -660,7 +732,7 @@ class SmitharnessAgent:
             }
         finally:
             shutil.rmtree(tmp_out, ignore_errors=True)
-            self.merge_queue.cleanup_worktree(repo_dir, wt_dir, slug, run_id)
+            self.merge_queue.cleanup_worktree(repo_dir, wt_dir, slug, run_id, default_branch=branch, mode=ws_mode)
 
     def _handle_reflect(
         self,
@@ -673,7 +745,10 @@ class SmitharnessAgent:
     ) -> dict[str, Any]:
         slug = project["slug"]
         branch = project.get("default_branch", "main")
-        wt_dir, base_sha = self.merge_queue.create_worktree(repo_dir, slug, run_id, default_branch=branch)
+        ws_mode = engine_adapter.workspace_mode
+        wt_dir, base_sha = self.merge_queue.prepare_workspace(
+            repo_dir, slug, run_id, default_branch=branch, mode=ws_mode
+        )
         try:
             ctx = read_repo_context(wt_dir)
             payload = task.get("payload") or {}
@@ -735,6 +810,7 @@ class SmitharnessAgent:
                 run_id,
                 f"reflect: distill {added_lessons} lessons and update project memory",
                 default_branch=branch,
+                mode=ws_mode,
             )
             emit("result", f"Reflection merged ({merge.merged_sha[:8]}): {added_lessons} lessons, {len(proposals_out)} skill proposals")
             return {
@@ -749,4 +825,4 @@ class SmitharnessAgent:
                 "proposals": proposals_out,
             }
         finally:
-            self.merge_queue.cleanup_worktree(repo_dir, wt_dir, slug, run_id)
+            self.merge_queue.cleanup_worktree(repo_dir, wt_dir, slug, run_id, default_branch=branch, mode=ws_mode)

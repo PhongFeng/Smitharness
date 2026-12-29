@@ -5,6 +5,21 @@ import subprocess
 import threading
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
+
+WorkspaceMode = Literal["worktree", "persistent"]
+
+# Heavy engine build/shader caches preserved across persistent branch resets (e.g., Unreal Engine 5.9)
+PERSISTENT_CACHE_EXCLUDES: tuple[str, ...] = (
+    "Intermediate/",
+    "Binaries/",
+    "DerivedDataCache/",
+    "Saved/",
+    "game/Intermediate/",
+    "game/Binaries/",
+    "game/DerivedDataCache/",
+    "game/Saved/",
+)
 
 
 @dataclass
@@ -17,7 +32,7 @@ class MergeResult:
 
 
 class MergeQueue:
-    """Serializes worktree creation, rebase, fast-forward merge to main, and remote push per project."""
+    """Serializes workspace checkout (isolated worktree or persistent branch), rebase, FF-merge, and remote push per project."""
 
     def __init__(self, worktrees_root: Path) -> None:
         self.worktrees_root = worktrees_root
@@ -34,9 +49,17 @@ class MergeQueue:
     def _git(cwd: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
         return subprocess.run(["git", *args], cwd=str(cwd), capture_output=True, text=True, check=check)
 
+    @classmethod
+    def _clean_persistent_preserve_caches(cls, repo_dir: Path, default_branch: str) -> None:
+        cls._git(repo_dir, "checkout", default_branch, check=False)
+        cls._git(repo_dir, "reset", "--hard", default_branch, check=False)
+        clean_args = ["clean", "-fd"]
+        for pat in PERSISTENT_CACHE_EXCLUDES:
+            clean_args.extend(["-e", pat])
+        cls._git(repo_dir, *clean_args, check=False)
+
     def create_worktree(self, repo_dir: Path, slug: str, run_id: str, default_branch: str = "main") -> tuple[Path, str]:
         with self._lock_for(slug):
-            # Pull latest main if origin exists
             remotes = self._git(repo_dir, "remote").stdout.split()
             if "origin" in remotes:
                 self._git(repo_dir, "fetch", "origin", default_branch, check=False)
@@ -54,6 +77,31 @@ class MergeQueue:
             self._git(repo_dir, "worktree", "add", "-b", branch_name, str(wt_dir), base_sha)
             return wt_dir, base_sha
 
+    def prepare_workspace(
+        self,
+        repo_dir: Path,
+        slug: str,
+        run_id: str,
+        *,
+        default_branch: str = "main",
+        mode: WorkspaceMode = "worktree",
+    ) -> tuple[Path, str]:
+        if mode != "persistent":
+            return self.create_worktree(repo_dir, slug, run_id, default_branch=default_branch)
+
+        with self._lock_for(slug):
+            self._clean_persistent_preserve_caches(repo_dir, default_branch)
+            remotes = self._git(repo_dir, "remote").stdout.split()
+            if "origin" in remotes:
+                self._git(repo_dir, "fetch", "origin", default_branch, check=False)
+                self._git(repo_dir, "merge", "--ff-only", f"origin/{default_branch}", check=False)
+
+            base_sha = self._git(repo_dir, "rev-parse", default_branch).stdout.strip()
+            branch_name = f"smitharness/{run_id}"
+            self._git(repo_dir, "branch", "-D", branch_name, check=False)
+            self._git(repo_dir, "checkout", "-b", branch_name, base_sha)
+            return repo_dir, base_sha
+
     def commit_and_merge(
         self,
         repo_dir: Path,
@@ -62,8 +110,9 @@ class MergeQueue:
         run_id: str,
         commit_message: str,
         default_branch: str = "main",
+        mode: WorkspaceMode = "worktree",
     ) -> MergeResult:
-        """Commit worktree changes, rebase onto latest main, merge cleanly, and push to remote."""
+        """Commit workspace changes, rebase onto latest main, merge cleanly, and push to remote."""
         with self._lock_for(slug):
             base_sha = self._git(repo_dir, "rev-parse", default_branch).stdout.strip()
             self._git(wt_dir, "add", "-A")
@@ -85,7 +134,7 @@ class MergeQueue:
             diff_out = self._git(wt_dir, "diff", "--name-only", f"{base_sha}..{commit_sha}").stdout
             changed_files = [ln.strip() for ln in diff_out.splitlines() if ln.strip()]
 
-            # Rebase onto latest main inside worktree so merge is clean & linear
+            # Rebase onto latest main inside workspace so merge is clean & linear
             rebase = self._git(wt_dir, "rebase", default_branch, check=False)
             if rebase.returncode != 0:
                 self._git(wt_dir, "rebase", "--abort", check=False)
@@ -104,6 +153,9 @@ class MergeQueue:
                     raise RuntimeError(f"git push origin {default_branch} failed: {push.stderr.strip()}")
                 pushed = True
 
+            if mode == "persistent":
+                self._git(repo_dir, "branch", "-D", f"smitharness/{run_id}", check=False)
+
             return MergeResult(
                 base_sha=base_sha,
                 commit_sha=commit_sha,
@@ -112,8 +164,16 @@ class MergeQueue:
                 changed_files=changed_files,
             )
 
-    def save_wip_branch(self, repo_dir: Path, wt_dir: Path, slug: str, task_id: str, run_id: str) -> str | None:
-        """Preserve dirty/unmerged worktree progress onto wip/<task_id> before cleanup on non-gate failures."""
+    def save_wip_branch(
+        self,
+        repo_dir: Path,
+        wt_dir: Path,
+        slug: str,
+        task_id: str,
+        run_id: str,
+        default_branch: str = "main",
+    ) -> str | None:
+        """Preserve dirty/unmerged workspace progress onto wip/<task_id> before cleanup on non-gate failures."""
         with self._lock_for(slug):
             if not wt_dir.exists():
                 return None
@@ -122,15 +182,27 @@ class MergeQueue:
             if status:
                 self._git(wt_dir, "commit", "-m", f"wip: preserve partial work from {task_id} ({run_id})", check=False)
             head = self._git(wt_dir, "rev-parse", "HEAD", check=False).stdout.strip()
-            base = self._git(repo_dir, "rev-parse", "HEAD", check=False).stdout.strip()
+            base = self._git(repo_dir, "rev-parse", default_branch, check=False).stdout.strip()
             if not head or head == base:
                 return None
             wip_branch = f"wip/{task_id}"
             self._git(repo_dir, "branch", "-f", wip_branch, head, check=False)
             return f"{wip_branch}@{head[:8]}"
 
-    def cleanup_worktree(self, repo_dir: Path, wt_dir: Path, slug: str, run_id: str) -> None:
+    def cleanup_worktree(
+        self,
+        repo_dir: Path,
+        wt_dir: Path,
+        slug: str,
+        run_id: str,
+        default_branch: str = "main",
+        mode: WorkspaceMode = "worktree",
+    ) -> None:
         with self._lock_for(slug):
+            if mode == "persistent":
+                self._clean_persistent_preserve_caches(repo_dir, default_branch)
+                self._git(repo_dir, "branch", "-D", f"smitharness/{run_id}", check=False)
+                return
             self._git(repo_dir, "worktree", "remove", "--force", str(wt_dir), check=False)
             shutil.rmtree(wt_dir, ignore_errors=True)
             self._git(repo_dir, "branch", "-D", f"smitharness/{run_id}", check=False)

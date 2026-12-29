@@ -42,27 +42,26 @@ class ClaudeCodeAdapter:
         return None
 
     @staticmethod
-    def _blender_mcp_config() -> str | None:
-        """Build inline MCP config for live Blender MCP if mcp-for-blender is installed on this compute node."""
+    def _live_mcp_config() -> str | None:
+        """Build inline MCP config for live Blender MCP and/or UE 5.9 official MCP if active on this node."""
+        servers: dict[str, Any] = {}
         venv_bin = Path(sys.executable).resolve().parent / "mcp-for-blender"
         exe = str(venv_bin) if venv_bin.exists() else shutil.which("mcp-for-blender")
-        if not exe:
+        if exe:
+            servers["blender"] = {
+                "command": exe,
+                "env": {
+                    "BLENDER_HOST": "localhost",
+                    "BLENDER_PORT": "9876",
+                    "DISABLE_TELEMETRY": "true",
+                },
+            }
+        unreal_url = os.environ.get("UNREAL_MCP_URL", "").strip()
+        if unreal_url:
+            servers["unreal"] = {"type": "http", "url": unreal_url}
+        if not servers:
             return None
-        return json.dumps(
-            {
-                "mcpServers": {
-                    "blender": {
-                        "command": exe,
-                        "env": {
-                            "BLENDER_HOST": "localhost",
-                            "BLENDER_PORT": "9876",
-                            "DISABLE_TELEMETRY": "true",
-                        },
-                    }
-                }
-            },
-            separators=(",", ":"),
-        )
+        return json.dumps({"mcpServers": servers}, separators=(",", ":"))
 
     @staticmethod
     def _has_api_token(env: dict[str, str]) -> bool:
@@ -154,9 +153,9 @@ class ClaudeCodeAdapter:
             )
         else:
             cmd.extend(["--permission-mode", "bypassPermissions"])
-            blender_mcp = self._blender_mcp_config()
-            if blender_mcp:
-                cmd.extend(["--mcp-config", blender_mcp])
+            live_mcp = self._live_mcp_config()
+            if live_mcp:
+                cmd.extend(["--mcp-config", live_mcp])
             blender_skills_dir = Path.home() / ".smitharness" / "vendor" / "blender-skills"
             if blender_skills_dir.exists():
                 cmd.extend(["--plugin-dir", str(blender_skills_dir)])
