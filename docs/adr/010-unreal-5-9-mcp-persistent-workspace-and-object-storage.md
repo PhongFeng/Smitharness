@@ -1,7 +1,7 @@
 # ADR-010: Unreal Engine 5.9 多平台原生打包、官方 MCP 混合管线与 S3/R2 外置对象存储
 
-- **状态**：`Proposed`
-- **日期**：2026-12-29
+- **状态**：`Accepted`
+- **日期**：2026-12-29 *(2026-12-30 落地实施)*
 - **决策者**：Smitharness 核心研发
 - **关联模块**：`server/internal/storage/`、`server/internal/httpapi/`、`server/internal/store/`、`agent/smitharness/engines/unreal.py`、`agent/smitharness/gitops/merge_queue.py`、`templates/unreal-5-starter/`、`skills/unreal-*`、`console/src/`
 

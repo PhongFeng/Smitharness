@@ -6,11 +6,20 @@
 2. 安装服务与 Nginx 片段：`sudo bash deploy/install-server.sh /path/to/smitharness-server`
 3. 发布官网与控制台静态包：`sudo bash deploy/publish-web.sh /path/to/repo /path/to/console-dist.tgz 3`
 4. 验证：`curl -fsS https://smitharness.agentrib.com/healthz` 返回 `{"status":"ok"}`。
+5. （可选 · Unreal 5.9 大产物外置存储）在 `/etc/smitharness/server.env` 中追加 S3/R2 兼容凭据（纯 Go SigV4 直传直下，零 VPS 磁盘/流量中转）：
+   - `SMITHARNESS_S3_ENDPOINT=https://<account>.r2.cloudflarestorage.com`
+   - `SMITHARNESS_S3_REGION=auto`
+   - `SMITHARNESS_S3_BUCKET=smitharness-builds`
+   - `SMITHARNESS_S3_ACCESS_KEY_ID=...`
+   - `SMITHARNESS_S3_SECRET_ACCESS_KEY=...`
+   - `SMITHARNESS_S3_PUBLIC_ENDPOINT=https://<optional-custom-download-domain>`
 
 ## 2. 算力节点（Python 3.12 + 游戏引擎 + 建模工具）
 
 1. 系统标准目录安装：
    - `/Applications/Godot.app`（及对应官方 Export Templates 至 `~/Library/Application Support/Godot/export_templates/<ver>/`）
+   - Node 22+（构建 `engine/` 启用 Smitharness Engine）
+   - （可选 · Unreal 5.9 原生节点）Unreal Engine 5.9 + Git LFS + `ffmpeg`，并在 `config.yaml` 的 `unreal:` 段配置 `engine_root`、`ddc_dir`、`platforms` 与 `mcp_port`
    - `/Applications/Blender.app`（Blender 5.3）
    - `/Applications/Google Chrome.app`
    - 已登录的 Codex CLI、Qoder CN CLI、Antigravity CLI (`agy`) 与 Claude Code CLI (`claude`)

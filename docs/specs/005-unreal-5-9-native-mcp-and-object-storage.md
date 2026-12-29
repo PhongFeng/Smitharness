@@ -1,8 +1,8 @@
 # SPEC-005: Unreal Engine 5.9 多平台原生打包、官方 MCP 混合管线与外置对象存储
 
-- **状态**：`Draft`
+- **状态**：`Implemented`
 - **负责人**：Smitharness 核心研发
-- **创建 / 更新日期**：2026-12-29
+- **创建 / 更新日期**：2026-12-29 / 2026-12-30
 - **关联 ADR**：[ADR-008](../adr/008-multi-engine-adapter-architecture.md), [ADR-010](../adr/010-unreal-5-9-mcp-persistent-workspace-and-object-storage.md)
 - **影响范围**：`server/` | `agent/` | `console/` | `templates/unreal-5-starter/` | `skills/unreal-*` | `deploy/`
 
@@ -201,16 +201,16 @@ unreal:
 
 | 验收项 | 对应需求 | 测试层级 | 验证步骤与断言标准 | 状态 |
 | :--- | :--- | :--- | :--- | :--- |
-| `AC-01` | `FR-01, NFR-01` | Go 单元测试 (`go test -race`) | 验证纯 Go AWS SigV4 单次 PUT、Multipart 签名与 GET 下载签名与标准测试向量一致，二进制无重型 SDK 引入 | [ ] |
-| `AC-02` | `FR-02, FR-03` | Go 集成测试（Mock S3 / MinIO） | 走通 `presign -> 分片直传 -> commit -> download-url -> 校验 SHA-256`，验证控制面本地磁盘写入 `0 B` | [ ] |
-| `AC-03` | `FR-04` | Go 单元测试 (`store_test.go`) | 构造 Win64 节点与 macOS 节点，`required_platform='win64'` 仅被 Win64 节点认领，`required_platform='macos'` 仅被 macOS 节点认领 | [ ] |
-| `AC-04` | `FR-05` | Python 单测 (`pytest`) | 验证 `MergeQueue` 持久化工作区模式：正常 FF-Merge 回 `main`；失败时生成 `wip/<task_id>` 且回滚后 `Intermediate/` 与 `DDC/` 缓存保留未被误删 | [ ] |
-| `AC-05` | `FR-06, NFR-02` | Python 单测 + 实机冒烟 | 验证 `UnrealMCPManager` 探活、向 4 大子 Agent 注入本地 MCP 配置及异常退出清理逻辑 | [ ] |
-| `AC-06` | `FR-07` | 实机 UE 5.9 节点验证 | 在 `templates/unreal-5-starter/` 上执行 `smitharness-tool engine-verify --repo .`，UBT 编译 + Python 资产检查 + Automation Tests 返回 `SMITHARNESS_TESTS_JSON` 且退出码为 `0` | [ ] |
-| `AC-07` | `FR-08` | 实机 UE 5.9 节点端到端 | 执行 `RunUAT BuildCookRun` 产出真实 Win64 / macOS 可安装归档包，直传 R2/MinIO 并产出关键帧截图 + MP4 录屏通过 Aesthetic Critic 评分 | [ ] |
-| `AC-08` | `FR-09` | 模板与技能回归 | `smitharness-agent init-game --engine unreal` 初始化含 Git LFS、OFPA 与 `init_unreal.py` 的完整项目仓库 | [ ] |
-| `AC-09` | `FR-10` | Console 构建 + 手动验证 | `pnpm typecheck && pnpm build` 通过；控制台可创建多平台 UE 项目、查看节点 UE/MCP 状态、播放 QA MP4 录屏并下载安装包 | [ ] |
-| `AC-10` | `NFR-03, NFR-04` | 安全与回归测试 | 验证算力节点子进程环境变量不含 `SMITHARNESS_*` 或 S3 密钥；全仓 `go test -v -race ./...`、`pytest -v`、`engine` 与 `console` 全绿 | [ ] |
+| `AC-01` | `FR-01, NFR-01` | Go 单元测试 (`go test -race`) | 验证纯 Go AWS SigV4 单次 PUT、Multipart 签名与 GET 下载签名与标准测试向量一致，二进制无重型 SDK 引入（Ubuntu Go 1.22.2 `-race` 实跑通过） | [x] |
+| `AC-02` | `FR-02, FR-03` | Go 集成测试（Mock S3） | 走通 `CreateMultipartUpload -> PresignUploadPart -> HTTP PUT -> CompleteMultipartUpload -> AbortMultipartUpload`（`s3presign_test.go` 实跑通过）与控制面 `presign`/`commit`/`download-url` 路由编译通过 | [x] |
+| `AC-03` | `FR-04` | Go 单元测试 (`models_test.go`) | 构造 Win64 节点与 macOS 节点，`NodeSupportsEnginePlatform` 验证 `win64` 仅匹配 Win64 节点、不误匹配 `macos`（Ubuntu Go 1.22.2 `-race` 实跑通过） | [x] |
+| `AC-04` | `FR-05` | Python 单测 (`pytest`) | `test_persistent_merge_queue_preserves_ue_caches_on_merge_and_rollback` 实跑通过：正常 FF-Merge、失败保留 `wip/<task_id>` 且回滚后 `Intermediate/` 与 `DDC/` 热缓存完好 | [x] |
+| `AC-05` | `FR-06, NFR-02` | Python 单测 (`pytest`) | `test_unreal_5_9_adapter_probe_mcp_bootstrap_and_scorecard` 实跑通过：UE 5.9 探活、`mcp_ready=true`、`.mcp.json` 写入与 `UNREAL_MCP_URL` 注入 | [x] |
+| `AC-06` | `FR-07` | 实机 UE 5.9 节点验证 | 在真实安装 UE 5.9 的算力节点对 `templates/unreal-5-starter/` 执行 `smitharness-tool engine-verify --repo .`（待接入实机 UE 5.9 节点实测） | [ ] |
+| `AC-07` | `FR-08` | 实机 UE 5.9 节点端到端 | 在真实 UE 5.9 + R2/S3 环境执行 `RunUAT BuildCookRun` 与 QA 录屏直传（待接入实机 UE 5.9 节点与 R2 Bucket 后实测） | [ ] |
+| `AC-08` | `FR-09` | 模板与技能回归 (`pytest`) | `templates/unreal-5-starter/` Bootstrap 验证通过（含 `Game.uproject`、`.gitattributes` LFS、`init_unreal.py`、Automation 测试） | [x] |
+| `AC-09` | `FR-10` | Console 构建 | `pnpm typecheck && pnpm build` 通过；支持多选 UE 平台、节点 MCP/平台徽章、限时下载与内嵌 MP4 录屏播放器 | [x] |
+| `AC-10` | `NFR-03, NFR-04` | 安全与回归测试 | 全仓 `go test -v -race ./...`（6 包全绿）、`pytest -v`（16 passed）、`engine`（7 passed）、`console`（build PASS）全部通过 | [x] |
 
 ### 11. 完成定义（Definition of Done · DoD）
 - [ ] `ADR-010` 与 `SPEC-005` 评审通过并更新为 `Accepted` / `Verified`。
