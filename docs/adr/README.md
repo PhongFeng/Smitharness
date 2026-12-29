@@ -14,6 +14,8 @@
 | [ADR-005](005-local-ephemeral-multimodal-media-engines.md) | Apple Silicon 隔离临时子进程本地 AI 多模态生产引擎架构 | `Accepted` | 2026-12-25 | ACE-Step 1.5、TangoFlux、mflux、Hunyuan3D-MLX、BVH、`media.lock` |
 | [ADR-006](006-deterministic-scorecard-and-multimodal-critic.md) | 确定性硬门禁 Scorecard 与独立多模态美学评审双轨架构 | `Accepted` | 2026-12-25 | 100 分硬门禁、8 帧动作表、频谱图、Aesthetic Critic、零额度 Verify |
 | [ADR-007](007-git-versioned-evolution-and-safe-skill-rollback.md) | Git 版本化项目记忆、结构化经验与可回滚技能进化机制 | `Accepted` | 2026-12-25 | `memory.md`、`lessons.jsonl`、`EvolutionProposal`、一键回滚 |
+| [ADR-008](008-multi-engine-adapter-architecture.md) | 多引擎适配架构（Godot 4 / Smitharness Engine / Unreal Engine 5.9+）与异构节点能力调度 | `Accepted` | 2026-12-29 | `EngineID`、`EngineAdapter`、`engine_dev`、能力匹配调度 |
+| [ADR-009](009-smitharness-engine-2d-3d-ai-native.md) | Smitharness Engine — 2D + 3D + 2.5D 统一 AI 原生游戏引擎架构 | `Accepted` | 2026-12-29 | `engine/`、2D+3D 统一 ECS、Rapier WASM、Semantic Inspector |
 
 ## 状态定义
 

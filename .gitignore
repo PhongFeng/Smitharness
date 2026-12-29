@@ -10,6 +10,8 @@ __pycache__/
 .pytest_cache/
 /console/node_modules/
 /console/dist/
+/engine/node_modules/
+/engine/dist/
 *.log
 .env
 .env.*

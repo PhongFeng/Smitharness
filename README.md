@@ -13,9 +13,10 @@
 | [`site/`](site/) | 静态 HTML / CSS | 对外产品展示官网（`https://smitharness.agentrib.com/`），纯静态、不对外暴露运行态数据 |
 | [`console/`](console/) | Vite + React + TypeScript | 操作员登录后远程控制 Smitharness Agent、审批里程碑、在线试玩与查看进化面板（`/console/`） |
 | [`server/`](server/) | Go 1.22+ + PostgreSQL | 低内存单二进制控制面：显式状态机、REST/SSE API、评分卡、签名试玩路由（`/play/`） |
-| [`agent/`](agent/) | Python 3.12 | 算力节点 Smitharness Agent 极简内核、可扩展 Agent CLI 适配层、Git 合并队列、3D / 音效 / 引擎验证 Harness |
-| [`skills/`](skills/) | 版本化 `SKILL.md` | 可发现、可评测、可回滚的游戏研发技能库 |
-| [`templates/godot-3d-starter/`](templates/godot-3d-starter/) | Godot 4 (Compatibility 3D) | 当前默认起步模板：WebGL 3D 预设、菜单/HUD/暂停/设置/存档与自动化测试骨架 |
+| [`agent/`](agent/) | Python 3.12 | 算力节点 Smitharness Agent 极简内核、可扩展 Agent CLI 适配层、多引擎 `EngineAdapter`、Git 合并队列与 3D / 音效 / 引擎验证 Harness |
+| [`engine/`](engine/) | TypeScript + Three.js + Rapier WASM + Vite | **Smitharness Engine**（`@smitharness/engine`）：2D + 3D + 2.5D 统一 AI 原生引擎、确定性无头仿真、声明式 UI、Semantic Inspector 与 CLI |
+| [`skills/`](skills/) | 版本化 `SKILL.md` | 可发现、可评测、可回滚的跨引擎与引擎专属游戏研发技能库 |
+| [`templates/`](templates/) | Godot 4 / Smitharness Engine | 起步模板：`godot-3d-starter/` 与 `smitharness-engine-starter/`（2D/3D/2.5D 统一） |
 | [`deploy/`](deploy/) | systemd / Nginx / LaunchAgent | 服务器与算力节点部署及原子发布脚本 |
 
 ## 快速验证
