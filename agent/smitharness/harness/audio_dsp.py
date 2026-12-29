@@ -216,12 +216,26 @@ def verify_audio_directory(
     *,
     require_game_sync: bool = True,
     render_previews: bool = True,
+    game_audio_rel: str | None = None,
 ) -> list[AudioCheckResult]:
+    from smitharness.engines import detect_repo_engine, get_engine_adapter
+
     results: list[AudioCheckResult] = []
     exports_dir = repo_dir / "audio" / "exports"
     previews_dir = repo_dir / "audio" / "previews"
-    game_audio_dir = repo_dir / "game" / "assets" / "audio"
-    check_sync = require_game_sync and (repo_dir / "game" / "project.godot").exists()
+    detected_engine = detect_repo_engine(repo_dir)
+    adapter = get_engine_adapter(detected_engine) if detected_engine else None
+    if game_audio_rel is not None:
+        audio_rel = game_audio_rel
+        has_game_project = True
+    elif adapter is not None:
+        audio_rel = adapter.asset_audio_rel
+        has_game_project = True
+    else:
+        audio_rel = "game/assets/audio"
+        has_game_project = False
+    game_audio_dir = repo_dir / audio_rel
+    check_sync = require_game_sync and has_game_project
     if not exports_dir.exists():
         return results
 
@@ -238,32 +252,18 @@ def verify_audio_directory(
             mirrored = game_audio_dir / rel
             if not mirrored.exists():
                 res.game_synced = False
-                res.issues.append(f"Exported audio not synced to game/assets/audio/{rel.as_posix()}")
+                res.issues.append(f"Exported audio not synced to {audio_rel}/{rel.as_posix()}")
                 res.passed = False
             elif _sha256_file(clip) != _sha256_file(mirrored):
                 res.game_synced = False
-                res.issues.append(f"Stale copy at game/assets/audio/{rel.as_posix()} (SHA-256 differs from audio/exports)")
+                res.issues.append(f"Stale copy at {audio_rel}/{rel.as_posix()} (SHA-256 differs from audio/exports)")
                 res.passed = False
             else:
                 res.game_synced = True
-            # Validate Godot .import loop flags so one-shot SFX never loop forever and looping BGM loops cleanly
-            imp_file = Path(str(mirrored) + ".import")
-            if imp_file.exists():
-                imp_text = imp_file.read_text(encoding="utf-8", errors="ignore")
-                low_name = mirrored.name.lower()
-                if low_name.startswith("sfx_") and mirrored.suffix.lower() == ".wav":
-                    for ln in imp_text.splitlines():
-                        s = ln.strip()
-                        if s.startswith("edit/loop_mode="):
-                            mode = s.split("=", 1)[1].strip()
-                            if mode in ("2", "3", "4"):
-                                res.issues.append(f"One-shot SFX {mirrored.name}.import has looping enabled (edit/loop_mode={mode}; must be 1/Disabled)")
-                                res.passed = False
-                elif low_name.startswith("bgm_") and mirrored.suffix.lower() == ".ogg":
-                    for ln in imp_text.splitlines():
-                        s = ln.strip()
-                        if s == "loop=false":
-                            res.issues.append(f"Looping BGM {mirrored.name}.import has loop=false (must be loop=true)")
-                            res.passed = False
+            if adapter is not None:
+                meta_issues = adapter.validate_audio_meta(mirrored)
+                if meta_issues:
+                    res.issues.extend(meta_issues)
+                    res.passed = False
         results.append(res)
     return results

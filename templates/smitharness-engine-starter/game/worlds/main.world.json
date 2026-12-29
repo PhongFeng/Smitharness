@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "id": "main",
+  "camera": {
+    "position": [0, 7, 11],
+    "lookAt": [0, 0, 0],
+    "fov": 55,
+    "orthoSize": 12,
+    "followEntityId": "player"
+  },
+  "environment": {
+    "backgroundColor": "#0f172a",
+    "ambientColor": "#cbd5e1",
+    "ambientIntensity": 0.85,
+    "sunColor": "#fff7ed",
+    "sunIntensity": 1.35,
+    "sunDirection": [8, 14, 6]
+  },
+  "entities": [
+    {
+      "id": "ground",
+      "tags": ["ground"],
+      "transform": { "position": [0, -0.5, 0], "rotationDeg": [0, 0, 0], "scale": [1, 1, 1] },
+      "visual": {
+        "kind": "primitive3d",
+        "shape": "box",
+        "size": [24, 1, 24],
+        "color": "#1e293b",
+        "roughness": 0.85,
+        "metalness": 0.05
+      },
+      "physics": {
+        "bodyType": "static",
+        "collider": { "shape": "box", "halfExtents": [12, 0.5, 12] }
+      }
+    },
+    {
+      "id": "player",
+      "prefab": "player"
+    }
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  "boot_wait_ms": 1800,
+  "steps": [
+    { "action": "screenshot", "name": "title" },
+    { "action": "click_ui", "ui_id": "btn_start" },
+    { "action": "wait", "ms": 300 },
+    {
+      "action": "assert_state",
+      "assertions": [
+        { "field": "phase", "op": "eq", "value": "playing" },
+        { "entityId": "player", "field": "pos.0", "op": "exists" }
+      ]
+    },
+    { "action": "key_hold", "keys": ["KeyD"], "ms": 500 },
+    { "action": "screenshot", "name": "gameplay", "diff_from": "title", "min_diff": 0.5 },
+    { "action": "debug_screenshot", "name": "colliders", "mode": "colliders" }
+  ]
+}

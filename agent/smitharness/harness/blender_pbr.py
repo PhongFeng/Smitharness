@@ -456,11 +456,25 @@ def verify_art_directory(
     render_previews: bool = True,
     max_triangles: int = 25000,
     require_game_sync: bool = True,
+    game_models_rel: str | None = None,
 ) -> list[GlbCheckResult]:
+    from smitharness.engines import detect_repo_engine, get_engine_adapter
+
     exports_dir = repo_dir / "art" / "exports"
     previews_dir = repo_dir / "art" / "previews"
-    game_models_dir = repo_dir / "game" / "assets" / "models"
-    check_sync = require_game_sync and (repo_dir / "game" / "project.godot").exists()
+    detected_engine = detect_repo_engine(repo_dir)
+    if game_models_rel is not None:
+        models_rel = game_models_rel
+        has_game_project = True
+    elif detected_engine is not None:
+        adapter = get_engine_adapter(detected_engine)
+        models_rel = adapter.asset_models_rel
+        has_game_project = True
+    else:
+        models_rel = "game/assets/models"
+        has_game_project = False
+    game_models_dir = repo_dir / models_rel
+    check_sync = require_game_sync and has_game_project
     default_max, overrides = _load_asset_budgets(repo_dir, max_triangles)
 
     results: list[GlbCheckResult] = []
@@ -474,11 +488,11 @@ def verify_art_directory(
             mirrored = game_models_dir / rel
             if not mirrored.exists():
                 res.game_synced = False
-                res.issues.append(f"Exported GLB not synced to game/assets/models/{rel.as_posix()}")
+                res.issues.append(f"Exported GLB not synced to {models_rel}/{rel.as_posix()}")
                 res.passed = False
             elif _sha256_file(glb) != _sha256_file(mirrored):
                 res.game_synced = False
-                res.issues.append(f"Stale copy at game/assets/models/{rel.as_posix()} (SHA-256 differs from art/exports)")
+                res.issues.append(f"Stale copy at {models_rel}/{rel.as_posix()} (SHA-256 differs from art/exports)")
                 res.passed = False
             else:
                 res.game_synced = True

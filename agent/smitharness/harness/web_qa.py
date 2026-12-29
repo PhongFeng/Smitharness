@@ -48,7 +48,13 @@ class _WasmHTTPHandler(http.server.SimpleHTTPRequestHandler):
         **http.server.SimpleHTTPRequestHandler.extensions_map,
         ".wasm": "application/wasm",
         ".js": "text/javascript",
+        ".mjs": "text/javascript",
         ".pck": "application/octet-stream",
+        ".glb": "model/gltf-binary",
+        ".gltf": "model/gltf+json",
+        ".ktx2": "image/ktx2",
+        ".wgsl": "text/wgsl",
+        ".mp3": "audio/mpeg",
     }
 
     def do_GET(self) -> None:
@@ -89,6 +95,62 @@ def image_mean_abs_diff(png_a: Path, png_b: Path) -> float:
 def _safe_shot_name(name: str) -> str:
     cleaned = re.sub(r"[^a-zA-Z0-9_-]+", "_", name.strip()).strip("_")
     return cleaned or "shot"
+
+
+def _read_nested_path(obj: Any, dotted: str) -> Any:
+    cur = obj
+    for part in dotted.split("."):
+        if isinstance(cur, dict) and part in cur:
+            cur = cur[part]
+        elif isinstance(cur, list) and part.isdigit() and int(part) < len(cur):
+            cur = cur[int(part)]
+        else:
+            return None
+    return cur
+
+
+def _evaluate_snapshot_assertion(snap: dict[str, Any], assertion: dict[str, Any]) -> tuple[bool, str]:
+    entity_id = assertion.get("entityId")
+    field_name = str(assertion.get("field") or "")
+    op = str(assertion.get("op") or "exists")
+    expected = assertion.get("value")
+
+    if entity_id:
+        ent = next((e for e in (snap.get("entities") or []) if isinstance(e, dict) and e.get("id") == entity_id), None)
+        if ent is None:
+            return False, f"entity '{entity_id}' not found"
+        actual = _read_nested_path(ent, field_name)
+        if actual is None and isinstance(ent.get("state"), dict):
+            actual = _read_nested_path(ent["state"], field_name)
+    else:
+        actual = _read_nested_path(snap.get("gameState") or {}, field_name)
+        if actual is None:
+            actual = _read_nested_path(snap, field_name)
+
+    ok = False
+    if op == "exists":
+        ok = actual is not None
+    elif op == "eq":
+        ok = actual == expected
+    elif op == "ne":
+        ok = actual != expected
+    elif op in ("gt", "gte", "lt", "lte"):
+        try:
+            a_num, e_num = float(actual), float(expected)
+            if op == "gt":
+                ok = a_num > e_num
+            elif op == "gte":
+                ok = a_num >= e_num
+            elif op == "lt":
+                ok = a_num < e_num
+            elif op == "lte":
+                ok = a_num <= e_num
+        except (TypeError, ValueError):
+            ok = False
+    elif op == "contains":
+        ok = (isinstance(actual, (str, list)) and expected in actual)
+
+    return ok, f"{entity_id or 'world'}.{field_name} ({actual!r}) {op} {expected!r}"
 
 
 def verify_web_build(
@@ -174,6 +236,60 @@ def verify_web_build(
                         rx = max(0.0, min(1.0, float(step.get("x", 0.5))))
                         ry = max(0.0, min(1.0, float(step.get("y", 0.5))))
                         page.mouse.click(box["x"] + box["width"] * rx, box["y"] + box["height"] * ry)
+                    elif act == "click_ui":
+                        ui_id = str(step.get("ui_id") or "").strip()
+                        if not ui_id:
+                            page_errors.append(f"step {idx}: click_ui missing ui_id")
+                        else:
+                            loc = page.locator(f'[data-ui-id="{ui_id}"]')
+                            if loc.count() > 0:
+                                loc.first.click(timeout=5000)
+                            else:
+                                ok = page.evaluate(
+                                    "(id) => Boolean(window.__SMITHARNESS_ENGINE__ && window.__SMITHARNESS_ENGINE__.clickUi(id))",
+                                    ui_id,
+                                )
+                                if not ok:
+                                    page_errors.append(f"click_ui failed: ui_id '{ui_id}' not found or hidden")
+                    elif act == "step_frames":
+                        cnt = max(1, min(int(step.get("count", 1)), 6000))
+                        page.evaluate(
+                            "(n) => window.__SMITHARNESS_ENGINE__ && window.__SMITHARNESS_ENGINE__.stepFrames(n)",
+                            cnt,
+                        )
+                    elif act == "inject_state":
+                        patch = step.get("patch") or {}
+                        page.evaluate(
+                            "(p) => window.__SMITHARNESS_ENGINE__ && window.__SMITHARNESS_ENGINE__.injectState(p)",
+                            patch,
+                        )
+                    elif act == "assert_state":
+                        assertions = step.get("assertions") or []
+                        snap = page.evaluate(
+                            "() => window.__SMITHARNESS_ENGINE__ ? window.__SMITHARNESS_ENGINE__.snapshot() : null"
+                        )
+                        if not isinstance(snap, dict):
+                            page_errors.append(f"step {idx}: assert_state requires window.__SMITHARNESS_ENGINE__")
+                        else:
+                            for a in assertions:
+                                ok, detail = _evaluate_snapshot_assertion(snap, a)
+                                if not ok:
+                                    page_errors.append(f"assert_state failed: {detail}")
+                    elif act == "debug_screenshot":
+                        sname = _safe_shot_name(str(step.get("name") or f"debug_{idx}"))
+                        dmode = str(step.get("mode") or "colliders")
+                        page.evaluate(
+                            "(m) => window.__SMITHARNESS_ENGINE__ && window.__SMITHARNESS_ENGINE__.setDebugMode(m)",
+                            dmode,
+                        )
+                        page.wait_for_timeout(120)
+                        out_png = screenshots_dir / f"web_{sname}_debug.png"
+                        page.screenshot(path=str(out_png))
+                        screenshots.append(str(out_png))
+                        shots_by_name[f"{sname}_debug"] = out_png
+                        page.evaluate(
+                            "() => window.__SMITHARNESS_ENGINE__ && window.__SMITHARNESS_ENGINE__.setDebugMode('none')"
+                        )
                     elif act == "key_tap":
                         key = str(step.get("key") or "Space")
                         hold = max(40, min(int(step.get("hold_ms", 120)), 3000))

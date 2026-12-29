@@ -13,6 +13,7 @@ from typing import Any
 from smitharness import __version__
 from smitharness.client import ControlPlaneClient
 from smitharness.config import AgentConfig
+from smitharness.engines import EngineAdapter, all_engine_adapters, get_engine_adapter
 from smitharness.evolution.critic import AestheticReviewResult, run_multimodal_aesthetic_critic
 from smitharness.evolution.memory import append_lessons, read_memory, write_memory
 from smitharness.evolution.scorecard import compute_scorecard
@@ -21,71 +22,78 @@ from smitharness.gitops.merge_queue import MergeQueue
 from smitharness.gitops.repo import bootstrap_game_repo
 from smitharness.harness.audio_dsp import verify_audio_directory
 from smitharness.harness.blender_pbr import verify_art_directory
-from smitharness.harness.godot_3d import export_godot_web, verify_godot_project
 from smitharness.harness.media_lock import probe_media_engines
-from smitharness.harness.web_qa import verify_web_build
 from smitharness.kernel.brain import build_brain
 from smitharness.kernel.context import assemble_task_prompt, read_repo_context
 from smitharness.kernel.trace import TraceLogger
 from smitharness.subagents import AntigravityAdapter, ClaudeCodeAdapter, CodexAdapter, QoderCNAdapter, SubagentAdapter
 
 
-PLAN_SYSTEM_PROMPT = """You are Smitharness, an AI-native Godot 3D game director and technical producer.
-Observe the current Godot 3D repository, project memory, lessons, and producer goal.
+def build_plan_system_prompt(adapter: EngineAdapter) -> str:
+    return f"""You are Smitharness, an AI-native {adapter.display_name} game director and technical producer.
+Observe the current repository, project memory, lessons, and producer goal.
 Produce a small, high-signal Milestone Plan of concrete, independently verifiable tasks (typically 2 to 6 tasks, 15-60 min each).
-Available disciplines: product, tech, blender_3d, audio, ui, godot_dev, qa.
+Available disciplines: product, tech, blender_3d, audio, ui, engine_dev, qa.
 Available first-class agents: "codex", "qoder-cn", "antigravity", "claude-code".
-Rules:
-1. Keep tasks focused and ordered with clear dependencies (e.g., blender_3d & audio can run in parallel after product/tech, then godot_dev/ui integrates them).
-2. Always keep Godot 3D assets compatible with WebGL 2.0 (gl_compatibility, low-to-mid poly PBR .glb, local AI .ogg looping BGM & .wav Foley SFX via smitharness-media when available).
-3. Avoid parallel-migration test deadlocks: whenever two or more asset tasks break existing file contracts (e.g. replacing .wav with .ogg or changing a rigged skeleton/animations), chain the downstream godot_dev integration tasks linearly (each depending on the prior godot_dev task and all upstream breaking asset tasks) so parallel godot_dev tasks never cross-block each other at the global headless test gate.
-4. Do NOT create a separate Web export / Chrome browser QA / Scorecard execute task: Smitharness automatically appends a deterministic 'verify' task at the end of every milestone that runs Blender PBR/skinning/8-frame-sheet/sync checks, Audio DSP/spectrogram/sync checks, Godot headless tests, WebGL export, Chrome .smitharness/qa_script.json verification, and Scorecard v2 multimodal critique. Keep execute tasks focused on authoring docs, 3D assets, audio, code, UI, unit tests, and qa_script.json updates.
-5. Output strict JSON with schema:
-{
+Engine-Specific Rules:
+{adapter.planner_rules()}
+General Rules:
+1. Keep tasks focused and ordered with clear dependencies (e.g., blender_3d & audio can run in parallel after product/tech, then engine_dev/ui integrates them).
+2. Do NOT create a separate Build export / Chrome QA / Scorecard execute task: Smitharness automatically appends a deterministic 'verify' task at the end of every milestone that runs asset checks, Audio DSP checks, engine checks/tests, build export, runtime QA (`.smitharness/qa_script.json`), and Scorecard v2 multimodal critique. Keep execute tasks focused on authoring docs, art/3D assets, audio, code, UI, unit tests, and qa_script.json updates.
+3. Output strict JSON with schema:
+{{
   "summary": "one-paragraph milestone strategy",
   "tasks": [
-    {
+    {{
       "key": "short-kebab-key",
       "title": "concise task title",
       "kind": "execute",
-      "discipline": "blender_3d | audio | ui | godot_dev | product | tech",
+      "discipline": "blender_3d | audio | ui | engine_dev | product | tech",
       "agent": "codex | qoder-cn | antigravity | claude-code",
       "instructions": "exact files to create/modify and verification steps",
       "acceptance_criteria": ["measurable criterion 1", "measurable criterion 2"],
       "depends_on": ["prior-key"]
-    }
+    }}
   ]
-}"""
+}}"""
 
-REFLECT_SYSTEM_PROMPT = """You are Smitharness's reflection and continuous evolution engine.
-Analyze the latest build Scorecard, producer playtest feedback, and repository context.
+
+def build_reflect_system_prompt(adapter: EngineAdapter) -> str:
+    skill_choices = " | ".join(adapter.reflect_skill_names())
+    return f"""You are Smitharness's reflection and continuous evolution engine.
+Analyze the latest build Scorecard, producer playtest feedback, and repository context ({adapter.display_name}).
 Extract durable engineering/design lessons, produce a compact updated project memory (.smitharness/memory.md),
 and optionally propose targeted Skill optimizations (only when backed by concrete evidence).
 Output strict JSON with schema:
-{
+{{
   "memory_md": "compact updated markdown for .smitharness/memory.md (under 3500 chars)",
   "lessons": [
-    {
-      "discipline": "blender_3d | audio | ui | godot_dev | qa | product | tech",
+    {{
+      "discipline": "blender_3d | audio | ui | engine_dev | qa | product | tech",
       "agent": "codex | qoder-cn | antigravity | claude-code",
       "symptom": "what went wrong or what feedback was raised",
       "root_cause": "underlying cause",
       "resolution": "concrete fix or pattern to follow",
       "check_rule": "deterministic check or rule to prevent regression"
-    }
+    }}
   ],
   "skill_proposals": [
-    {
-      "skill_name": "godot-3d-architecture | blender-pbr-asset | procedural-audio | godot-ui-hud | godot-3d-qa",
+    {{
+      "skill_name": "{skill_choices}",
       "rationale": "why this skill update improves pass rate or game quality",
       "diff_patch": "concise markdown bullet rules to append to SKILL.md"
-    }
+    }}
   ]
-}"""
+}}"""
+
+
+# Legacy constants retained for backward compatibility with callers referencing them directly
+PLAN_SYSTEM_PROMPT = build_plan_system_prompt(get_engine_adapter("godot"))
+REFLECT_SYSTEM_PROMPT = build_reflect_system_prompt(get_engine_adapter("godot"))
 
 
 class SmitharnessAgent:
-    """Minimal AI-native Agent runtime running on the compute node (mac-mini)."""
+    """Minimal AI-native Agent runtime running on the compute node."""
 
     def __init__(
         self,
@@ -109,7 +117,10 @@ class SmitharnessAgent:
         self._stop = threading.Event()
 
     def probe_capabilities(self) -> dict[str, Any]:
-        godot_ver = self._cmd_first_line(self.cfg.tools.godot, "--version")
+        engines_status = {eid: eng.probe(self.cfg).to_dict() for eid, eng in all_engine_adapters().items()}
+        godot_ver = engines_status.get("godot", {}).get("version", "") or self._cmd_first_line(
+            self.cfg.tools.godot, "--version"
+        )
         blender_ver = self._cmd_first_line(self.cfg.tools.blender, "--background", "--version")
         chrome_ok = Path(self.cfg.tools.chrome).exists()
         gh_ok = bool(self.cfg.read_github_token()) or Path(self.cfg.github.ssh_key).expanduser().exists()
@@ -120,6 +131,7 @@ class SmitharnessAgent:
             "agent_version": __version__,
             "brain_provider": f"{self.cfg.brain.provider}:{self.cfg.brain.default_cli_agent if self.cfg.brain.provider == 'cli' else self.cfg.brain.model}",
             "godot_version": godot_ver,
+            "engines": engines_status,
             "blender_version": blender_ver,
             "chrome_ready": chrome_ok,
             "github_ready": gh_ok,
@@ -171,6 +183,10 @@ class SmitharnessAgent:
             return lines[0] if lines else ""
         except Exception:
             return ""
+
+    @staticmethod
+    def _project_engine(project: dict[str, Any]) -> EngineAdapter:
+        return get_engine_adapter(str(project.get("engine") or "godot"))
 
     def run_forever(self) -> None:
         assert self.client is not None, "ControlPlaneClient is required for daemon loop"
@@ -234,6 +250,7 @@ class SmitharnessAgent:
         run_id = run["id"]
         kind = task["kind"]
         slug = project["slug"]
+        engine_adapter = self._project_engine(project)
         trace = TraceLogger(self.cfg.traces_dir / f"{run_id}.jsonl", run_id)
 
         def emit(ev_kind: str, msg: str, data: dict[str, Any] | None = None) -> None:
@@ -241,10 +258,10 @@ class SmitharnessAgent:
             if self.client is not None:
                 self.client.emit_event(run_id, ev_kind, msg, data)
 
-        emit("system", f"Starting {kind} task '{task['title']}' for game '{slug}'")
+        emit("system", f"Starting {kind} task '{task['title']}' for game '{slug}' (engine={engine_adapter.engine_id})")
 
         if kind == "bootstrap":
-            return self._handle_bootstrap(project, emit)
+            return self._handle_bootstrap(project, engine_adapter, emit)
 
         # Ensure project repo exists locally
         repo_dir = self.cfg.projects_dir / slug
@@ -258,20 +275,22 @@ class SmitharnessAgent:
                 repo_visibility=project.get("repo_visibility", ""),
                 default_branch=project.get("default_branch", "main"),
                 auto_create_repo=bool(project.get("auto_create_repo")),
+                engine=engine_adapter.engine_id,
+                engine_config=project.get("engine_config") if isinstance(project.get("engine_config"), dict) else None,
             )
 
         if kind == "plan":
-            return self._handle_plan(repo_dir, project, milestone, task, emit)
+            return self._handle_plan(repo_dir, project, milestone, task, engine_adapter, emit)
         if kind == "execute":
-            return self._handle_execute(repo_dir, project, task, run_id, emit)
+            return self._handle_execute(repo_dir, project, task, run_id, engine_adapter, emit)
         if kind == "verify":
-            return self._handle_verify(repo_dir, project, task, run_id, emit)
+            return self._handle_verify(repo_dir, project, task, run_id, engine_adapter, emit)
         if kind == "reflect":
-            return self._handle_reflect(repo_dir, project, task, run_id, emit)
+            return self._handle_reflect(repo_dir, project, task, run_id, engine_adapter, emit)
 
         raise ValueError(f"Unsupported task kind: {kind}")
 
-    def _handle_bootstrap(self, project: dict[str, Any], emit: Any) -> dict[str, Any]:
+    def _handle_bootstrap(self, project: dict[str, Any], engine_adapter: EngineAdapter, emit: Any) -> dict[str, Any]:
         repo_dir, resolved_url, head_sha = bootstrap_game_repo(
             self.cfg,
             slug=project["slug"],
@@ -281,13 +300,18 @@ class SmitharnessAgent:
             repo_visibility=project.get("repo_visibility", ""),
             default_branch=project.get("default_branch", "main"),
             auto_create_repo=bool(project.get("auto_create_repo")),
+            engine=engine_adapter.engine_id,
+            engine_config=project.get("engine_config") if isinstance(project.get("engine_config"), dict) else None,
         )
         ctx = read_repo_context(repo_dir)
-        emit("system", f"Bootstrapped game repo at {repo_dir} (HEAD {head_sha[:8]}, remote={resolved_url or 'local-only'})")
+        emit(
+            "system",
+            f"Bootstrapped {engine_adapter.display_name} repo at {repo_dir} (HEAD {head_sha[:8]}, remote={resolved_url or 'local-only'})",
+        )
         return {
             "status": "succeeded",
             "exit_code": 0,
-            "summary": f"Initialized Godot 3D starter repository at {head_sha[:8]}",
+            "summary": f"Initialized {engine_adapter.display_name} starter repository at {head_sha[:8]}",
             "base_sha": head_sha,
             "commit_sha": head_sha,
             "merged_sha": head_sha,
@@ -302,12 +326,13 @@ class SmitharnessAgent:
         project: dict[str, Any],
         milestone: dict[str, Any],
         task: dict[str, Any],
+        engine_adapter: EngineAdapter,
         emit: Any,
     ) -> dict[str, Any]:
         ctx = read_repo_context(repo_dir)
         preferred_agent = task.get("agent") or "codex"
         user_prompt = (
-            f"Game: {project['name']} (slug={project['slug']}, phase={milestone.get('phase', project.get('phase'))})\n"
+            f"Game: {project['name']} (slug={project['slug']}, engine={engine_adapter.engine_id}, phase={milestone.get('phase', project.get('phase'))})\n"
             f"Milestone Title: {milestone.get('title', task['title'])}\n"
             f"Preferred Default Execution Agent: {preferred_agent} (default tasks to '{preferred_agent}' unless the producer goal explicitly requests another agent)\n"
             f"Producer Goal:\n{milestone.get('goal', task['instructions'])}\n\n"
@@ -315,10 +340,10 @@ class SmitharnessAgent:
             f"Recent Lessons:\n{ctx['recent_lessons'] or '(none)'}\n\n"
             f"Repository Docs:\n{json.dumps(ctx['docs'], ensure_ascii=False)[:6000]}"
         )
-        emit("system", f"Observing repository and drafting milestone plan via {preferred_agent}")
+        emit("system", f"Observing repository ({engine_adapter.display_name}) and drafting milestone plan via {preferred_agent}")
         plan_obj = self.brain.complete_json(
             cwd=repo_dir,
-            system_prompt=PLAN_SYSTEM_PROMPT,
+            system_prompt=build_plan_system_prompt(engine_adapter),
             user_prompt=user_prompt,
             preferred_agent=task.get("agent"),
             emit=lambda k, m: emit(k, m),
@@ -342,6 +367,7 @@ class SmitharnessAgent:
         project: dict[str, Any],
         task: dict[str, Any],
         run_id: str,
+        engine_adapter: EngineAdapter,
         emit: Any,
     ) -> dict[str, Any]:
         slug = project["slug"]
@@ -359,6 +385,8 @@ class SmitharnessAgent:
                 repo_dir=wt_dir,
                 skills_dir=self.cfg.skills_dir,
                 task=task,
+                engine=engine_adapter.engine_id,
+                engine_prompt_rules=engine_adapter.prompt_rules(self.cfg, wt_dir),
                 tools_hint={
                     "godot": self.cfg.tools.godot,
                     "blender": self.cfg.tools.blender,
@@ -367,7 +395,7 @@ class SmitharnessAgent:
                     "media_engines": probe_media_engines(self.cfg),
                 },
             )
-            emit("system", f"Delegating discipline={task['discipline']} to {agent_id}")
+            emit("system", f"Delegating discipline={task['discipline']} ({engine_adapter.engine_id}) to {agent_id}")
             res = adapter.run(
                 wt_dir,
                 prompt,
@@ -391,7 +419,9 @@ class SmitharnessAgent:
                 }
 
             # Deterministic discipline-level verification before entering Merge Queue
-            gate_ok, gate_summary, gate_artifacts = self._verify_discipline_gate(wt_dir, project["id"], task["discipline"], run_id, emit)
+            gate_ok, gate_summary, gate_artifacts = self._verify_discipline_gate(
+                wt_dir, project["id"], task["discipline"], run_id, engine_adapter, emit
+            )
             if not gate_ok:
                 return {
                     "status": "failed",
@@ -437,11 +467,17 @@ class SmitharnessAgent:
         project_id: str,
         discipline: str,
         run_id: str,
+        engine_adapter: EngineAdapter,
         emit: Any,
     ) -> tuple[bool, str, list[dict[str, Any]]]:
         uploaded: list[dict[str, Any]] = []
         if discipline == "blender_3d":
-            checks = verify_art_directory(wt_dir, blender_bin=self.cfg.tools.blender, render_previews=True)
+            checks = verify_art_directory(
+                wt_dir,
+                blender_bin=self.cfg.tools.blender,
+                render_previews=True,
+                game_models_rel=engine_adapter.asset_models_rel,
+            )
             for c in checks:
                 if c.preview_png and self.client is not None:
                     p = wt_dir / c.preview_png
@@ -460,7 +496,7 @@ class SmitharnessAgent:
             return True, f"Blender PBR verified ({len(checks)} GLB)", uploaded
 
         if discipline == "audio":
-            checks = verify_audio_directory(wt_dir)
+            checks = verify_audio_directory(wt_dir, game_audio_rel=engine_adapter.asset_audio_rel)
             for c in checks:
                 if self.client is not None and Path(c.path).exists():
                     p = Path(c.path)
@@ -478,13 +514,13 @@ class SmitharnessAgent:
                 return False, "; ".join(f"{Path(f.path).name}: {f.issues}" for f in failed), uploaded
             return True, f"Audio DSP verified ({len(checks)} clips)", uploaded
 
-        if discipline in ("godot_dev", "ui", "tech"):
-            if Path(self.cfg.tools.godot).exists():
-                gv = verify_godot_project(self.cfg.tools.godot, wt_dir)
-                emit("harness", f"Godot headless verify: passed={gv.passed} errors={len(gv.errors)}")
-                if not gv.passed:
-                    return False, "; ".join(gv.errors[:5]), uploaded
-                return True, "Godot headless import & tests passed", uploaded
+        if discipline in ("engine_dev", "godot_dev", "ui", "tech"):
+            if engine_adapter.probe(self.cfg).available:
+                ev = engine_adapter.verify_project(self.cfg, wt_dir)
+                emit("harness", f"{engine_adapter.display_name} headless verify: passed={ev.passed} errors={len(ev.errors)}")
+                if not ev.passed:
+                    return False, "; ".join(ev.errors[:5]), uploaded
+                return True, f"{engine_adapter.display_name} headless checks & tests passed", uploaded
         return True, "Discipline checks skipped/passed", uploaded
 
     def _handle_verify(
@@ -493,6 +529,7 @@ class SmitharnessAgent:
         project: dict[str, Any],
         task: dict[str, Any],
         run_id: str,
+        engine_adapter: EngineAdapter,
         emit: Any,
     ) -> dict[str, Any]:
         slug = project["slug"]
@@ -500,26 +537,29 @@ class SmitharnessAgent:
         wt_dir, base_sha = self.merge_queue.create_worktree(repo_dir, slug, run_id, default_branch=branch)
         tmp_out = Path(tempfile.mkdtemp(prefix=f"sh-verify-{run_id}-"))
         try:
-            emit("harness", "Step 1/4: Verifying Blender 3D PBR assets & rendering turntables")
-            art_checks = verify_art_directory(wt_dir, blender_bin=self.cfg.tools.blender, render_previews=True)
+            emit("harness", "Step 1/4: Verifying 3D PBR assets & rendering turntables")
+            art_checks = verify_art_directory(
+                wt_dir,
+                blender_bin=self.cfg.tools.blender,
+                render_previews=True,
+                game_models_rel=engine_adapter.asset_models_rel,
+            )
 
-            emit("harness", "Step 2/4: Verifying procedural audio assets")
-            audio_checks = verify_audio_directory(wt_dir)
+            emit("harness", "Step 2/4: Verifying audio assets")
+            audio_checks = verify_audio_directory(wt_dir, game_audio_rel=engine_adapter.asset_audio_rel)
 
-            emit("harness", "Step 3/4: Running Godot 4 headless import, tests & WebGL 3D export")
-            godot_res = verify_godot_project(self.cfg.tools.godot, wt_dir)
-            export_res = export_godot_web(self.cfg.tools.godot, wt_dir, tmp_out)
+            emit("harness", f"Step 3/4: Running {engine_adapter.display_name} headless checks, tests & build export")
+            engine_res = engine_adapter.verify_project(self.cfg, wt_dir)
+            export_res = engine_adapter.export_build(self.cfg, wt_dir, tmp_out)
 
             web_qa_res = None
             if export_res.passed:
                 qa_script = wt_dir / ".smitharness" / "qa_script.json"
-                emit("harness", f"Step 4/4: Booting exported 3D WebGL build in Chrome ({qa_script.name if qa_script.exists() else 'default smoke'})")
-                web_qa_res = verify_web_build(
-                    Path(export_res.web_dir),
-                    tmp_out / "screenshots",
-                    chrome_bin=self.cfg.tools.chrome,
-                    qa_script_path=qa_script if qa_script.exists() else None,
+                emit(
+                    "harness",
+                    f"Step 4/4: Running {engine_adapter.display_name} automated runtime QA ({qa_script.name if qa_script.exists() else 'default smoke'})",
                 )
+                web_qa_res = engine_adapter.run_runtime_qa(self.cfg, export_res, wt_dir, tmp_out)
 
             # Optional Step 5: Independent Multimodal Aesthetic Critic (skipped on zero-LLM on-demand verify)
             aesthetic_res: AestheticReviewResult | None = None
@@ -543,12 +583,13 @@ class SmitharnessAgent:
                     )
 
             scorecard = compute_scorecard(
-                godot=godot_res,
-                export=export_res,
+                engine_verify=engine_res,
+                engine_export=export_res,
                 web_qa=web_qa_res,
                 art_checks=art_checks,
                 audio_checks=audio_checks,
                 aesthetic_review=aesthetic_res,
+                engine_id=engine_adapter.engine_id,
             )
             emit("harness", f"Build Scorecard: {scorecard.overall_score:.1f}/100 (passed={scorecard.passed})")
 
@@ -603,13 +644,14 @@ class SmitharnessAgent:
             return {
                 "status": "succeeded" if scorecard.passed else "failed",
                 "exit_code": 0 if scorecard.passed else 1,
-                "summary": f"Scorecard {scorecard.overall_score:.1f}/100 | Web bundle {export_res.bundle_mb:.2f} MB",
+                "summary": f"Scorecard {scorecard.overall_score:.1f}/100 | Bundle {export_res.bundle_mb:.2f} MB",
                 "base_sha": base_sha,
                 "commit_sha": merge.commit_sha,
                 "merged_sha": merge.merged_sha,
                 "build": {
                     "git_sha": base_sha,
                     "web_artifact_id": web_artifact_id,
+                    "deliverables": export_res.deliverables,
                     "scorecard": scorecard.to_dict(),
                     "previews": previews,
                     "overall_score": scorecard.overall_score,
@@ -626,6 +668,7 @@ class SmitharnessAgent:
         project: dict[str, Any],
         task: dict[str, Any],
         run_id: str,
+        engine_adapter: EngineAdapter,
         emit: Any,
     ) -> dict[str, Any]:
         slug = project["slug"]
@@ -635,7 +678,7 @@ class SmitharnessAgent:
             ctx = read_repo_context(wt_dir)
             payload = task.get("payload") or {}
             user_prompt = (
-                f"Game: {project['name']} ({slug})\n"
+                f"Game: {project['name']} ({slug}, engine={engine_adapter.engine_id})\n"
                 f"Producer Feedback & Context:\n{task['instructions']}\n"
                 f"Payload:\n{json.dumps(payload, ensure_ascii=False)}\n\n"
                 f"Current .smitharness/memory.md:\n{ctx['memory_md'] or '(empty)'}\n\n"
@@ -644,7 +687,7 @@ class SmitharnessAgent:
             emit("system", "Running reflection pass to update project memory and propose skill improvements")
             refl = self.brain.complete_json(
                 cwd=wt_dir,
-                system_prompt=REFLECT_SYSTEM_PROMPT,
+                system_prompt=build_reflect_system_prompt(engine_adapter),
                 user_prompt=user_prompt,
                 preferred_agent=task.get("agent"),
                 emit=lambda k, m: emit(k, m),

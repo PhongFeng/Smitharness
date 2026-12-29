@@ -24,6 +24,10 @@ class ToolsConfig(BaseModel):
     godot: str = "/Applications/Godot.app/Contents/MacOS/Godot"
     blender: str = "/Applications/Blender.app/Contents/MacOS/Blender"
     chrome: str = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+    node: str = ""
+    pnpm: str = ""
+    smitharness_engine: str = ""
+    unreal_root: str = ""
     codex: str = "/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex"
     qoder_cn: str = str(Path.home() / ".local/bin/qoderclicn")
     qoder_cn_model: str = ""
@@ -93,12 +97,27 @@ class AgentConfig(BaseModel):
         return Path(__file__).resolve().parents[2] / "skills"
 
     @property
-    def template_dir(self) -> Path:
+    def engine_dir(self) -> Path:
         if self.repo_root:
-            p = Path(os.path.expanduser(self.repo_root)).resolve() / "templates" / "godot-3d-starter"
+            p = Path(os.path.expanduser(self.repo_root)).resolve() / "engine"
             if p.exists():
                 return p
-        return Path(__file__).resolve().parents[2] / "templates" / "godot-3d-starter"
+        return Path(__file__).resolve().parents[2] / "engine"
+
+    @property
+    def templates_dir(self) -> Path:
+        if self.repo_root:
+            p = Path(os.path.expanduser(self.repo_root)).resolve() / "templates"
+            if p.exists():
+                return p
+        return Path(__file__).resolve().parents[2] / "templates"
+
+    def template_dir_for(self, template_name: str) -> Path:
+        return self.templates_dir / template_name
+
+    @property
+    def template_dir(self) -> Path:
+        return self.template_dir_for("godot-3d-starter")
 
     def read_node_token(self) -> str:
         p = Path(os.path.expanduser(self.token_file))

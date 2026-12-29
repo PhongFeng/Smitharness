@@ -13,7 +13,7 @@ from smitharness.kernel.brain import Brain
 
 CRITIC_SYSTEM_PROMPT = """You are Smitharness's independent Multimodal Art, Animation & Audio Director (Aesthetic Critic).
 Your job is to rigorously evaluate actual rendered build artifacts inside the workspace — NEVER give polite inflated scores.
-Inspect the provided image paths (live Chrome WebGL screenshots, 3D asset 4-angle turntables, 8-frame animation contact sheets, and audio waveform/spectrogram PNGs) along with objective audio metrics (RMS, dynamic range, spectral centroid).
+Inspect the provided image paths (live gameplay screenshots, optional collider wireframe debug overlays, 3D asset 4-angle turntables, 8-frame animation contact sheets, and audio waveform/spectrogram PNGs) along with objective audio metrics (RMS, dynamic range, spectral centroid).
 Grade strictly across 4 dimensions (0-25 each, total 0-100, passing threshold >= 75):
 - visual_world (0-25): terrain silhouettes, lighting/atmosphere, PBR material richness (penalize blocky primitives or flat untextured plastic).
 - character_motion (0-25): inspect 8-frame animation contact sheets closely for biomechanics, torso/limb flow, ground/prop contact, zero awkward stiff limbs.
@@ -32,7 +32,7 @@ Output STRICT JSON:
   },
   "defects": [
     {
-      "discipline": "blender_3d | audio | ui | godot_dev",
+      "discipline": "blender_3d | audio | ui | engine_dev",
       "severity": "high | medium | low",
       "asset": "exact filename or stage screenshot",
       "issue": "specific observable aesthetic defect",

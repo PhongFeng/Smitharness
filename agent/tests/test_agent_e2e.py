@@ -599,3 +599,79 @@ def test_default_agent_registers_all_four_subagents(tmp_path: Path) -> None:
 
     cfg_claude = AgentConfig(state_dir=str(tmp_path / "state2"), brain=BrainConfig(provider="cli", default_cli_agent="claude-code"))
     assert cfg_claude.brain.default_cli_agent == "claude-code"
+
+
+def test_multi_engine_registry_and_smitharness_engine_lifecycle(tmp_path: Path) -> None:
+    from smitharness.engines import (
+        EngineExportResult,
+        EngineVerifyResult,
+        all_engine_adapters,
+        detect_repo_engine,
+        get_engine_adapter,
+    )
+    from smitharness.harness.web_qa import _evaluate_snapshot_assertion
+
+    adapters = all_engine_adapters()
+    assert set(adapters.keys()) == {"godot", "smitharness", "unreal"}
+    assert get_engine_adapter("unreal").workspace_mode == "persistent"
+    assert get_engine_adapter("smitharness").workspace_mode == "worktree"
+
+    repo_root = Path(__file__).resolve().parents[2]
+    cfg = AgentConfig(
+        state_dir=str(tmp_path / "state"),
+        repo_root=str(repo_root),
+        brain=BrainConfig(provider="cli", default_cli_agent="codex"),
+        tools=ToolsConfig(godot="/nonexistent/godot", blender="/nonexistent/blender", chrome="/nonexistent/chrome"),
+        github=GitHubConfig(owner="TestOwner"),
+    )
+    agent = SmitharnessAgent(cfg, client=None, adapters={"codex": FakeAdapter("codex"), "qoder-cn": FakeAdapter("qoder-cn")})
+
+    project = {
+        "id": "proj_se_1",
+        "slug": "neon-hop",
+        "name": "Neon Hop 2D",
+        "description": "AI-native 2D platformer.",
+        "engine": "smitharness",
+        "engine_config": {"space": "2d"},
+        "target_platforms": ["web"],
+        "repo_url": "",
+        "default_branch": "main",
+        "phase": "prototype",
+        "auto_create_repo": False,
+    }
+
+    boot_res = agent.execute_job({
+        "run": {"id": "run_boot_se"},
+        "task": {"kind": "bootstrap", "title": "Bootstrap", "discipline": "tech", "agent": "codex", "instructions": ""},
+        "project": project,
+    })
+    assert boot_res["status"] == "succeeded"
+    proj_dir = cfg.projects_dir / "neon-hop"
+    assert detect_repo_engine(proj_dir) == "smitharness"
+    ecfg = json.loads((proj_dir / "game/engine.config.json").read_text(encoding="utf-8"))
+    assert ecfg["space"] == "2d"
+
+    # Smitharness Engine ignores Godot .import loop checks
+    _write_wav(proj_dir / "audio/exports/sfx_jump.wav", amplitude=0.5, duration_sec=0.3)
+    _write_wav(proj_dir / "game/assets/audio/sfx_jump.wav", amplitude=0.5, duration_sec=0.3)
+    (proj_dir / "game/assets/audio/sfx_jump.wav.import").write_text("[params]\nedit/loop_mode=2\n", encoding="utf-8")
+    aud = verify_audio_directory(proj_dir, render_previews=False)
+    assert len(aud) == 1 and aud[0].passed
+
+    # Generic scorecard & semantic QA snapshot assertion
+    sc = compute_scorecard(
+        engine_verify=EngineVerifyResult(passed=True, import_ok=True, tests_ok=True, engine="smitharness"),
+        engine_export=EngineExportResult(passed=True, engine="smitharness", zip_path="web-build.zip", bundle_mb=2.1, file_count=4),
+        web_qa=WebQAResult(passed=True, load_time_ms=800, canvas_found=True, canvas_non_blank=True, pixel_stddev=31.0),
+        art_checks=[],
+        audio_checks=[],
+        engine_id="smitharness",
+    )
+    assert sc.passed and sc.overall_score == 100.0 and sc.engine == "smitharness"
+    assert "smitharness_engine" in sc.dimensions
+
+    snap = {"tick": 60, "gameState": {"score": 15}, "entities": [{"id": "player", "pos": [2.5, 1.0, 0], "state": {"hp": 90}}]}
+    ok1, _ = _evaluate_snapshot_assertion(snap, {"field": "score", "op": "gte", "value": 10})
+    ok2, _ = _evaluate_snapshot_assertion(snap, {"entityId": "player", "field": "hp", "op": "eq", "value": 90})
+    ok3, _ = _evaluate_snapshot_assertion(snap, {"entityId": "player", "field": "pos.0", "op": "gt", "value": 2.0})
+    assert ok1 and ok2 and ok3

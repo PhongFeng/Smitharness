@@ -20,6 +20,11 @@ tools:
   godot: /Applications/Godot.app/Contents/MacOS/Godot
   blender: /Applications/Blender.app/Contents/MacOS/Blender
   chrome: /Applications/Google Chrome.app/Contents/MacOS/Google Chrome
+  # Optional explicit paths for Smitharness Engine (auto-discovered from PATH & repo_root/engine when empty)
+  # node: /opt/homebrew/bin/node
+  # smitharness_engine: ~/.smitharness/repo/engine/dist/cli/index.js
+  # Optional Unreal Engine 5.9+ install root (for UE compute nodes)
+  # unreal_root: C:/Program Files/Epic Games/UE_5.9
   codex: /Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex
   qoder_cn: ~/.local/bin/qoderclicn
   # qoder_cn_model: Qwen-4.0-Max  # Optional; auto-detected from `qoderclicn --list-models` when omitted

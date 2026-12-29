@@ -25,10 +25,12 @@ def main(argv: list[str] | None = None) -> int:
     p_run = sub.add_parser("run", help="Run the Smitharness Agent daemon connected to control plane")
     p_run.add_argument("--config", required=True)
 
-    p_init = sub.add_parser("init-game", help="Locally bootstrap a new Godot 3D game repository")
+    p_init = sub.add_parser("init-game", help="Locally bootstrap a new multi-engine game repository")
     p_init.add_argument("--config", required=True)
     p_init.add_argument("--slug", required=True)
     p_init.add_argument("--name", required=True)
+    p_init.add_argument("--engine", default="godot", choices=["godot", "smitharness", "unreal"])
+    p_init.add_argument("--space", default="3d", choices=["2d", "3d", "2.5d"])
     p_init.add_argument("--repo-url", default="")
     p_init.add_argument("--auto-create", action="store_true")
 
@@ -48,11 +50,13 @@ def main(argv: list[str] | None = None) -> int:
             cfg,
             slug=args.slug,
             name=args.name,
-            description=f"{args.name} — Godot 3D Web Game",
+            description=f"{args.name} — {args.engine} Game",
             repo_url=args.repo_url,
             auto_create_repo=args.auto_create,
+            engine=args.engine,
+            engine_config={"space": args.space} if args.engine == "smitharness" else None,
         )
-        print(json.dumps({"repo_dir": str(repo_dir), "repo_url": url, "head_sha": sha}, indent=2))
+        print(json.dumps({"repo_dir": str(repo_dir), "repo_url": url, "head_sha": sha, "engine": args.engine}, indent=2))
         return 0
 
     if args.cmd == "run":

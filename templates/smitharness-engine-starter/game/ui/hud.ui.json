@@ -1,0 +1,53 @@
+{
+  "schemaVersion": 1,
+  "id": "hud",
+  "theme": {
+    "accentColor": "#38bdf8",
+    "panelBg": "rgba(15, 23, 42, 0.78)",
+    "textColor": "#f8fafc"
+  },
+  "root": {
+    "id": "hud_root",
+    "kind": "column",
+    "style": { "padding": 16, "height": "100%", "justifyContent": "space-between" },
+    "children": [
+      {
+        "id": "top_bar",
+        "kind": "row",
+        "children": [
+          {
+            "id": "status_panel",
+            "kind": "panel",
+            "children": [
+              {
+                "id": "status_row",
+                "kind": "row",
+                "children": [
+                  { "id": "lbl_phase", "kind": "label", "text": "Phase: {value}", "bind": "phase" },
+                  { "id": "lbl_score", "kind": "label", "text": "Score: {value}", "bind": "score" }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "title_panel",
+        "kind": "panel",
+        "visibleWhen": "phase == title",
+        "style": { "alignSelf": "center", "textAlign": "center" },
+        "children": [
+          {
+            "id": "title_col",
+            "kind": "column",
+            "style": { "alignItems": "center" },
+            "children": [
+              { "id": "lbl_title", "kind": "label", "text": "__GAME_NAME__", "style": { "fontSize": 24, "fontWeight": "700" } },
+              { "id": "btn_start", "kind": "button", "text": "Start Game", "action": "game:start" }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

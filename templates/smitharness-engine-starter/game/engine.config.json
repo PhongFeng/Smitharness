@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "name": "__GAME_NAME__",
+  "slug": "__GAME_SLUG__",
+  "space": "__GAME_SPACE__",
+  "fixedDt": 0.0166666667,
+  "seed": 42,
+  "initialWorld": "main",
+  "initialUi": "hud",
+  "resolution": { "width": 1280, "height": 720 },
+  "pixelsPerUnit": 32,
+  "pixelArt": false,
+  "budgets": {
+    "maxBundleMb": 25,
+    "maxDrawCalls": 180,
+    "maxEntities": 2000
+  }
+}

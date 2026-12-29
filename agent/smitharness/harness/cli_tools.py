@@ -5,6 +5,9 @@ import json
 import sys
 from pathlib import Path
 
+from smitharness.config import AgentConfig
+from smitharness.engines import detect_repo_engine, get_engine_adapter
+
 from .audio_dsp import verify_audio_directory
 from .blender_pbr import render_glb_animation_sheets, render_glb_turntable, verify_art_directory, verify_glb_file
 from .godot_3d import export_godot_web, verify_godot_project
@@ -12,7 +15,7 @@ from .web_qa import verify_web_build
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="smitharness-tool", description="Deterministic 3D game harness validators")
+    parser = argparse.ArgumentParser(prog="smitharness-tool", description="Deterministic multi-engine game harness validators")
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     p_b = sub.add_parser("blender-verify", help="Verify GLB PBR/polycount and render 4-angle preview")
@@ -21,14 +24,28 @@ def main(argv: list[str] | None = None) -> int:
     p_b.add_argument("--blender", default="/Applications/Blender.app/Contents/MacOS/Blender")
     p_b.add_argument("--max-triangles", type=int, default=25000)
 
-    p_a = sub.add_parser("audio-verify", help="Verify procedural WAV audio loudness & zero clipping")
+    p_a = sub.add_parser("audio-verify", help="Verify procedural WAV/OGG audio loudness & zero clipping")
     p_a.add_argument("--repo", default=".")
 
     p_g = sub.add_parser("godot-verify", help="Verify Godot 4 3D project import & headless tests")
     p_g.add_argument("--repo", default=".")
     p_g.add_argument("--godot", default="/Applications/Godot.app/Contents/MacOS/Godot")
 
-    p_w = sub.add_parser("web-qa", help="Export Godot Web build and verify WebGL boot in Chrome")
+    p_ev = sub.add_parser("engine-verify", help="Verify project checks & headless tests for detected or specified engine")
+    p_ev.add_argument("--repo", default=".")
+    p_ev.add_argument("--engine", default="auto", choices=["auto", "godot", "smitharness", "unreal"])
+    p_ev.add_argument("--godot", default="/Applications/Godot.app/Contents/MacOS/Godot")
+    p_ev.add_argument("--config", default="")
+
+    p_eq = sub.add_parser("engine-qa", help="Export build and run automated runtime QA for detected or specified engine")
+    p_eq.add_argument("--repo", default=".")
+    p_eq.add_argument("--out", default=".smitharness-verify")
+    p_eq.add_argument("--engine", default="auto", choices=["auto", "godot", "smitharness", "unreal"])
+    p_eq.add_argument("--godot", default="/Applications/Godot.app/Contents/MacOS/Godot")
+    p_eq.add_argument("--chrome", default="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
+    p_eq.add_argument("--config", default="")
+
+    p_w = sub.add_parser("web-qa", help="Export Web build and verify WebGL boot in Chrome (Godot/auto)")
     p_w.add_argument("--repo", default=".")
     p_w.add_argument("--out", default=".smitharness-verify")
     p_w.add_argument("--godot", default="/Applications/Godot.app/Contents/MacOS/Godot")
@@ -65,6 +82,27 @@ def main(argv: list[str] | None = None) -> int:
         res = verify_godot_project(args.godot, repo)
         print(json.dumps(res.to_dict(), ensure_ascii=False, indent=2))
         return 0 if res.passed else 1
+
+    if args.cmd in ("engine-verify", "engine-qa"):
+        cfg = AgentConfig.load(args.config) if getattr(args, "config", "") else AgentConfig()
+        if getattr(args, "godot", ""):
+            cfg.tools.godot = args.godot
+        if getattr(args, "chrome", ""):
+            cfg.tools.chrome = args.chrome
+        eng_id = detect_repo_engine(repo) or "godot" if args.engine == "auto" else args.engine
+        adapter = get_engine_adapter(eng_id)
+
+        if args.cmd == "engine-verify":
+            ev = adapter.verify_project(cfg, repo)
+            print(json.dumps(ev.to_dict(), ensure_ascii=False, indent=2))
+            return 0 if ev.passed else 1
+
+        out = (repo / args.out).resolve()
+        exp = adapter.export_build(cfg, repo, out)
+        qa = adapter.run_runtime_qa(cfg, exp, repo, out) if exp.passed else None
+        payload = {"engine": eng_id, "export": exp.to_dict(), "runtime_qa": qa.to_dict() if qa else None}
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+        return 0 if (exp.passed and (qa is None or qa.passed)) else 1
 
     if args.cmd == "web-qa":
         out = (repo / args.out).resolve()

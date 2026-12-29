@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "id": "player",
+  "tags": ["player"],
+  "transform": {
+    "position": [0, 1.5, 0],
+    "rotationDeg": [0, 0, 0],
+    "scale": [1, 1, 1]
+  },
+  "visual": {
+    "kind": "primitive3d",
+    "shape": "capsule",
+    "size": [0.8, 1.8, 0.8],
+    "color": "#38bdf8",
+    "roughness": 0.45,
+    "metalness": 0.15
+  },
+  "physics": {
+    "bodyType": "dynamic",
+    "collider": {
+      "shape": "capsule",
+      "halfHeight": 0.5,
+      "radius": 0.4
+    },
+    "lockRotation": true
+  },
+  "state": {
+    "hp": 100,
+    "moveSpeed": 6
+  }
+}
