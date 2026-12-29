@@ -3,6 +3,7 @@ import type {
   BenchmarkRow,
   Build,
   ComputeNode,
+  DeliverableDownloadURL,
   EngineID,
   EvolutionProposal,
   Lesson,
@@ -130,6 +131,11 @@ export const api = {
     }),
   issuePlayTicket: (buildId: string) =>
     req<PlayTicket>(`/api/v1/builds/${encodeURIComponent(buildId)}/play-ticket`, { method: 'POST' }),
+  issueDeliverableDownloadUrl: (buildId: string, index: number) =>
+    req<DeliverableDownloadURL>(
+      `/api/v1/builds/${encodeURIComponent(buildId)}/deliverables/${index}/download-url`,
+      { method: 'POST' },
+    ),
   submitFeedback: (
     buildId: string,
     body: { rating: number; notes: string; complete_milestone: boolean; trigger_reflect: boolean },

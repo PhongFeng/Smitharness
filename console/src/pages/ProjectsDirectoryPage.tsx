@@ -10,6 +10,14 @@ const ENGINE_LABELS: Record<EngineID, string> = {
   unreal: 'Unreal 5.9',
 };
 
+const UE_PLATFORMS = [
+  { id: 'win64', label: 'Win64' },
+  { id: 'macos', label: 'macOS' },
+  { id: 'linux', label: 'Linux' },
+  { id: 'android', label: 'Android' },
+  { id: 'ios', label: 'iOS' },
+] as const;
+
 export function ProjectsDirectoryPage({ onOpenProject }: { onOpenProject: (p: Project) => void }) {
   const qc = useQueryClient();
   const [showCreate, setShowCreate] = useState(false);
@@ -18,9 +26,19 @@ export function ProjectsDirectoryPage({ onOpenProject }: { onOpenProject: (p: Pr
   const [description, setDescription] = useState('');
   const [engine, setEngine] = useState<EngineID>('smitharness');
   const [spaceMode, setSpaceMode] = useState<'2d' | '3d' | '2.5d'>('3d');
+  const [uePlatforms, setUePlatforms] = useState<string[]>(['win64', 'macos']);
   const [repoUrl, setRepoUrl] = useState('');
   const [repoVisibility, setRepoVisibility] = useState<'public' | 'private'>('private');
   const [autoCreate, setAutoCreate] = useState(true);
+
+  const toggleUePlatform = (plat: string) => {
+    setUePlatforms((prev) => {
+      if (prev.includes(plat)) {
+        return prev.length > 1 ? prev.filter((p) => p !== plat) : prev;
+      }
+      return [...prev, plat];
+    });
+  };
 
   const projects = useQuery({
     queryKey: ['projects'],
@@ -132,7 +150,7 @@ export function ProjectsDirectoryPage({ onOpenProject }: { onOpenProject: (p: Pr
                   description,
                   engine,
                   engine_config: engine === 'smitharness' ? { space: spaceMode } : {},
-                  target_platforms: engine === 'unreal' ? ['win64'] : ['web'],
+                  target_platforms: engine === 'unreal' ? uePlatforms : ['web'],
                   repo_url: repoUrl,
                   repo_visibility: repoVisibility,
                   auto_create_repo: autoCreate,
@@ -173,10 +191,31 @@ export function ProjectsDirectoryPage({ onOpenProject }: { onOpenProject: (p: Pr
                       <option value="2.5d">2.5D（3D 场景 + 2D 精灵混合）</option>
                     </select>
                   </label>
+                ) : engine === 'unreal' ? (
+                  <label>
+                    目标原生平台（可多选）
+                    <div className="row" style={{ gap: 8, flexWrap: 'wrap', marginTop: 6 }}>
+                      {UE_PLATFORMS.map((pl) => {
+                        const checked = uePlatforms.includes(pl.id);
+                        return (
+                          <button
+                            key={pl.id}
+                            type="button"
+                            className={`pill mono ${checked ? 'ok' : ''}`}
+                            style={{ cursor: 'pointer' }}
+                            onClick={() => toggleUePlatform(pl.id)}
+                          >
+                            <span className="dot" />
+                            {pl.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </label>
                 ) : (
                   <label>
                     目标分发平台
-                    <input value={engine === 'unreal' ? 'Win64 / macOS / Linux 原生包' : 'WebGL 2.0 在线试玩'} disabled />
+                    <input value="WebGL 2.0 在线试玩" disabled />
                   </label>
                 )}
               </div>

@@ -26,6 +26,14 @@ export function BuildsPlaytestPage({ project }: { project?: Project }) {
     onSuccess: (tk) => setTicket(tk),
   });
 
+  const downloadMut = useMutation({
+    mutationFn: ({ buildId, idx }: { buildId: string; idx: number }) =>
+      api.issueDeliverableDownloadUrl(buildId, idx),
+    onSuccess: (res) => {
+      window.open(res.url, '_blank', 'noopener,noreferrer');
+    },
+  });
+
   const verifyMut = useMutation({
     mutationFn: () => api.triggerVerify(project!.id),
     onSuccess: () => {
@@ -226,28 +234,34 @@ export function BuildsPlaytestPage({ project }: { project?: Project }) {
 
             {current.deliverables?.length ? (
               <div className="sub-card" style={{ marginTop: 14 }}>
-                <div className="dim" style={{ marginBottom: 8 }}>多平台安装包交付物</div>
+                <div className="dim" style={{ marginBottom: 8 }}>多平台原生安装包交付物（限时预签名直连下载）</div>
                 <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
                   {current.deliverables.map((d, idx) => (
-                    <a
+                    <button
                       key={`${d.platform}-${idx}`}
-                      className="btn"
-                      href={d.url || (d.artifact_id ? api.artifactContentUrl(d.artifact_id) : '#')}
-                      target="_blank"
-                      rel="noreferrer"
+                      type="button"
+                      className="btn primary"
+                      disabled={downloadMut.isPending}
+                      title={d.sha256 ? `SHA-256: ${d.sha256}` : undefined}
+                      onClick={() => downloadMut.mutate({ buildId: current.id, idx })}
                     >
-                      {d.label || d.platform}
+                      下载 {d.label || d.platform.toUpperCase()}
                       {d.size_mb ? ` (${d.size_mb.toFixed(1)} MB)` : ''}
-                    </a>
+                    </button>
                   ))}
                 </div>
+                {downloadMut.error && (
+                  <div className="error-banner" style={{ marginTop: 8 }}>
+                    {(downloadMut.error as Error).message}
+                  </div>
+                )}
               </div>
             ) : null}
 
             {current.previews?.length ? (
               <div style={{ marginTop: 18 }}>
                 <h4 style={{ marginBottom: 10, fontSize: 13.5, color: 'var(--muted)' }}>
-                  多模态产物预览（运行截图 · 3D 四视角 · 8 帧动作连拍 · 音频频谱与试听）
+                  多模态产物预览（实机录屏 · 运行截图 · 3D 四视角 · 8 帧动作连拍 · 音频频谱与试听）
                 </h4>
                 <div className="preview-grid">
                   {current.previews.map((pv, i) => (
@@ -258,6 +272,13 @@ export function BuildsPlaytestPage({ project }: { project?: Project }) {
                       </div>
                       {pv.kind === 'audio' ? (
                         <audio controls style={{ width: '100%' }} src={api.artifactContentUrl(pv.artifact_id)} />
+                      ) : pv.kind === 'qa_video' ? (
+                        <video
+                          controls
+                          playsInline
+                          style={{ width: '100%', borderRadius: 8, background: '#050507' }}
+                          src={api.artifactContentUrl(pv.artifact_id)}
+                        />
                       ) : (
                         <img src={api.artifactContentUrl(pv.artifact_id)} alt={pv.label} />
                       )}

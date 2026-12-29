@@ -77,6 +77,8 @@ export function NodePage() {
                           <span className="dot" />
                           {eid}
                           {cap.version ? ` ${cap.version.slice(0, 12)}` : ''}
+                          {cap.available && cap.platforms?.length ? ` (${cap.platforms.join('/')})` : ''}
+                          {cap.mcp_ready ? ' · MCP' : ''}
                         </span>
                       ))
                     ) : (

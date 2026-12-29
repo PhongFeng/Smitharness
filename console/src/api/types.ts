@@ -94,6 +94,7 @@ export interface PlannedTaskSpec {
   kind: TaskKind;
   discipline: Discipline;
   agent: AgentID;
+  required_platform?: string;
   instructions: string;
   acceptance_criteria: string[];
   depends_on: string[];
@@ -124,6 +125,7 @@ export interface Task {
   kind: TaskKind;
   discipline: Discipline;
   agent: AgentID;
+  required_platform?: string;
   instructions: string;
   acceptance_criteria: string[];
   depends_on: string[];
@@ -212,6 +214,15 @@ export interface PlayTicket {
   token: string;
   build_id: string;
   url: string;
+  expires_at: string;
+}
+
+export interface DeliverableDownloadURL {
+  url: string;
+  filename: string;
+  platform: string;
+  size_bytes: number;
+  sha256: string;
   expires_at: string;
 }
 
