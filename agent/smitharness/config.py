@@ -23,6 +23,8 @@ class BrainConfig(BaseModel):
 class ToolsConfig(BaseModel):
     godot: str = "/Applications/Godot.app/Contents/MacOS/Godot"
     blender: str = "/Applications/Blender.app/Contents/MacOS/Blender"
+    blender_mcp_port: int = 9876
+    enable_blender_live_mcp: bool = True
     chrome: str = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
     node: str = ""
     pnpm: str = ""

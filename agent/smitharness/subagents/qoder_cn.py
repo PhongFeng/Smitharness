@@ -115,7 +115,14 @@ class QoderCNAdapter:
         if read_only:
             cmd.extend(["--tools=Read,Glob,Grep", "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}'])
         else:
-            cmd.extend(["--permission-mode", "accept_edits", "--allowed-mcp-server-names", "blender"])
+            cmd.extend(["--permission-mode", "accept_edits"])
+            allowed_mcp: list[str] = []
+            if os.environ.get("BLENDER_MCP_PORT", "").strip():
+                allowed_mcp.append("blender")
+            if os.environ.get("UNREAL_MCP_URL", "").strip():
+                allowed_mcp.append("unreal")
+            for name in allowed_mcp:
+                cmd.extend(["--allowed-mcp-server-names", name])
             blender_skills_dir = Path.home() / ".smitharness" / "vendor" / "blender-skills"
             if blender_skills_dir.exists():
                 cmd.extend(["--plugin-dir", str(blender_skills_dir)])

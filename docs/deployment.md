@@ -20,7 +20,7 @@
    - `/Applications/Godot.app`（及对应官方 Export Templates 至 `~/Library/Application Support/Godot/export_templates/<ver>/`）
    - Node 22+（构建 `engine/` 启用 Smitharness Engine）
    - （可选 · Unreal 5.9 原生节点）Unreal Engine 5.9 + Git LFS + `ffmpeg`，并在 `config.yaml` 的 `unreal:` 段配置 `engine_root`、`ddc_dir`、`platforms` 与 `mcp_port`
-   - `/Applications/Blender.app`（Blender 5.3）
+   - `/Applications/Blender.app`（Blender 5.3；实时 Blender MCP 由 `BlenderMCPManager` 在 `blender_3d` 任务期间按需启停，无需常驻 LaunchAgent）
    - `/Applications/Google Chrome.app`
    - 已登录的 Codex CLI、Qoder CN CLI、Antigravity CLI (`agy`) 与 Claude Code CLI (`claude`)
 2. 独立 Python 3.12 虚拟环境：`~/.smitharness/venv`，安装 `agent/`（`uv pip install -e ~/.smitharness/repo/agent`）。

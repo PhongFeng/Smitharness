@@ -27,7 +27,7 @@
 1. **WebGL 2.0 在线试玩优先**：默认起步模板（`templates/godot-3d-starter/`）锁定 `gl_compatibility` 渲染器与**单线程 WebAssembly** 导出预设，单包体积硬门禁 `≤ 35 MB`，服务端通过 `play/zipfs.go` 直接从磁盘 ZIP 零解压流式托管至 `/play/{ticket}/`。
 2. **沙箱安全无头验证**：`godot_3d.py` 在受限子 Agent 沙箱中自动隔离临时可写 `HOME` 并只读软链宿主 `export_templates`，强制校验 `Godot --headless --import`、`res://tests/test_runner.tscn` 全量通过与零退出资源泄漏（无 `resources still in use at exit` / `ObjectDB leaked`）。
 3. **混合 Blender 5.3 资产管线**：
-   - **创作侧**：同时支持无头 `bpy` 脚本、本地 AI-to-3D（`smitharness-media`）及算力节点可选实时 **Blender 5.3 MCP**（`localhost:9876` + `blender-skills`），提升交互式建模效率。
+   - **创作侧**：同时支持无头 `bpy` 脚本、本地 AI-to-3D（`smitharness-media`）及算力节点按需启停的实时 **Blender 5.3 MCP**（`BlenderMCPManager` 仅在 `blender_3d` 任务期间自动拉起监听 `localhost:9876` + `blender-skills`，任务结束后立即优雅退出，不常驻桌面）。
    - **验收侧（绝对无头确定性）**：无论采用何种创作路径，所有进入 `art/exports/*.glb` 的资产必须通过无头 `Blender --background --factory-startup` 完成面数、UV、PBR 材质、骨骼蒙皮（`JOINTS_0`/`WEIGHTS_0`）、`art/exports ↔ game/assets/models` SHA-256 字节同步校验，并自动渲染 2×2 四视图与 4×2 8 帧动作联系表。
 
 ## 5. 影响与权衡

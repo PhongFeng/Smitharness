@@ -19,6 +19,8 @@ brain:
 tools:
   godot: /Applications/Godot.app/Contents/MacOS/Godot
   blender: /Applications/Blender.app/Contents/MacOS/Blender
+  blender_mcp_port: 9876          # Launched on-demand only during blender_3d tasks (no permanent LaunchAgent)
+  enable_blender_live_mcp: true
   chrome: /Applications/Google Chrome.app/Contents/MacOS/Google Chrome
   # Optional explicit paths for Smitharness Engine (auto-discovered from PATH & repo_root/engine when empty)
   # node: /opt/homebrew/bin/node

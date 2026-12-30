@@ -43,19 +43,21 @@ class ClaudeCodeAdapter:
 
     @staticmethod
     def _live_mcp_config() -> str | None:
-        """Build inline MCP config for live Blender MCP and/or UE 5.9 official MCP if active on this node."""
+        """Build inline MCP config for on-demand Blender MCP and/or UE 5.9 official MCP when active for this run."""
         servers: dict[str, Any] = {}
-        venv_bin = Path(sys.executable).resolve().parent / "mcp-for-blender"
-        exe = str(venv_bin) if venv_bin.exists() else shutil.which("mcp-for-blender")
-        if exe:
-            servers["blender"] = {
-                "command": exe,
-                "env": {
-                    "BLENDER_HOST": "localhost",
-                    "BLENDER_PORT": "9876",
-                    "DISABLE_TELEMETRY": "true",
-                },
-            }
+        blender_port = os.environ.get("BLENDER_MCP_PORT", "").strip()
+        if blender_port:
+            venv_bin = Path(sys.executable).resolve().parent / "mcp-for-blender"
+            exe = str(venv_bin) if venv_bin.exists() else shutil.which("mcp-for-blender")
+            if exe:
+                servers["blender"] = {
+                    "command": exe,
+                    "env": {
+                        "BLENDER_HOST": "localhost",
+                        "BLENDER_PORT": blender_port,
+                        "DISABLE_TELEMETRY": "true",
+                    },
+                }
         unreal_url = os.environ.get("UNREAL_MCP_URL", "").strip()
         if unreal_url:
             servers["unreal"] = {"type": "http", "url": unreal_url}

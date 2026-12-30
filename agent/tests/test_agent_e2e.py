@@ -811,3 +811,127 @@ def test_unreal_5_9_adapter_probe_mcp_bootstrap_and_scorecard(tmp_path: Path) ->
     )
     assert sc.passed and sc.overall_score == 100.0
     assert "unreal_engine" in sc.dimensions and "native_package" in sc.dimensions and "runtime_qa" in sc.dimensions
+
+
+def test_blender_mcp_manager_on_demand_lifecycle_and_execute_hook(tmp_path: Path, monkeypatch: Any) -> None:
+    import os
+    from smitharness.harness.blender_mcp import BlenderMCPManager
+
+    fake_blender = tmp_path / "Blender"
+    fake_blender.write_text("#!/bin/sh\n", encoding="utf-8")
+
+    # 1. On-demand start launches Blender with temp bootstrap script, stops cleanly, and deletes script
+    state = {"alive_checks": 0, "terminated": False, "script_path": None}
+
+    class _FakeProc:
+        def __init__(self, cmd: list[str], **kwargs: Any) -> None:
+            self.cmd = cmd
+            self.returncode: int | None = None
+            state["script_path"] = Path(cmd[2])
+            assert state["script_path"].exists()
+            assert "scene.blendermcp_port = 19876" in state["script_path"].read_text(encoding="utf-8")
+
+        def poll(self) -> int | None:
+            return self.returncode
+
+        def terminate(self) -> None:
+            state["terminated"] = True
+            self.returncode = 0
+
+        def wait(self, timeout: int | None = None) -> int:
+            self.returncode = 0
+            return 0
+
+        def kill(self) -> None:
+            self.returncode = -9
+
+    mgr = BlenderMCPManager(fake_blender, port=19876)
+
+    def fake_alive(timeout_sec: float = 1.5) -> bool:
+        state["alive_checks"] += 1
+        return state["alive_checks"] >= 2  # False before launch, True after launch
+
+    monkeypatch.setattr(mgr, "is_mcp_alive", fake_alive)
+    with monkeypatch.context() as mp:
+        mp.setattr("smitharness.harness.blender_mcp.subprocess.Popen", _FakeProc)
+        assert mgr.start(timeout_sec=5) is True
+        assert state["script_path"] is not None and state["script_path"].exists()
+        mgr.stop_gracefully()
+    assert state["terminated"] is True
+    assert not state["script_path"].exists()
+
+    # 2. If Blender MCP is already listening externally, start() reuses it and stop_gracefully() does not kill it
+    ext_mgr = BlenderMCPManager(fake_blender, port=19877)
+    monkeypatch.setattr(ext_mgr, "is_mcp_alive", lambda timeout_sec=1.5: True)
+    assert ext_mgr.start(timeout_sec=5) is True
+    ext_mgr.stop_gracefully()  # no-op, no exception
+
+    # 3. ClaudeCodeAdapter only injects blender MCP when BLENDER_MCP_PORT is set by on-demand execute loop
+    monkeypatch.delenv("BLENDER_MCP_PORT", raising=False)
+    monkeypatch.delenv("UNREAL_MCP_URL", raising=False)
+    assert ClaudeCodeAdapter._live_mcp_config() is None
+    monkeypatch.setenv("BLENDER_MCP_PORT", "19876")
+    monkeypatch.setattr("smitharness.subagents.claude_code.shutil.which", lambda name: "/usr/local/bin/mcp-for-blender" if name == "mcp-for-blender" else None)
+    cfg_str = ClaudeCodeAdapter._live_mcp_config()
+    assert cfg_str is not None
+    parsed_mcp = json.loads(cfg_str)
+    assert parsed_mcp["mcpServers"]["blender"]["env"]["BLENDER_PORT"] == "19876"
+    monkeypatch.delenv("BLENDER_MCP_PORT", raising=False)
+
+    # 4. SmitharnessAgent._handle_execute starts BlenderMCPManager ONLY for blender_3d and always stops it afterward
+    calls: list[str] = []
+
+    class _SpyBlenderMgr:
+        def __init__(self, blender_bin: Any, port: int = 9876) -> None:
+            self.port = port
+
+        def start(self, *, timeout_sec: int = 45, emit: Any = None) -> bool:
+            calls.append(f"start:{self.port}")
+            return True
+
+        def stop_gracefully(self, timeout_sec: int = 10) -> None:
+            calls.append("stop")
+
+    class _SpyAdapter(FakeAdapter):
+        def run(self, cwd: Path, prompt: str, *, read_only: bool = False, timeout_sec: int = 3600, emit: Any = None) -> AgentRunResult:
+            if "Discipline: blender_3d" in prompt:
+                assert os.environ.get("BLENDER_MCP_PORT") == "19876"
+                assert "localhost:19876" in prompt
+            elif "Discipline: audio" in prompt:
+                assert os.environ.get("BLENDER_MCP_PORT") is None
+            return super().run(cwd, prompt, read_only=read_only, timeout_sec=timeout_sec, emit=emit)
+
+    monkeypatch.setattr("smitharness.kernel.loop.BlenderMCPManager", _SpyBlenderMgr)
+    repo_root = Path(__file__).resolve().parents[2]
+    agent_cfg = AgentConfig(
+        state_dir=str(tmp_path / "state_bmcp"),
+        repo_root=str(repo_root),
+        tools=ToolsConfig(
+            godot="/nonexistent/godot",
+            blender="/nonexistent/blender",
+            blender_mcp_port=19876,
+            enable_blender_live_mcp=True,
+            chrome="/nonexistent/chrome",
+        ),
+    )
+    agent = SmitharnessAgent(agent_cfg, client=None, adapters={"codex": _SpyAdapter("codex")})
+    proj = {
+        "id": "proj_bmcp",
+        "slug": "bmcp-demo",
+        "name": "BMCP Demo",
+        "description": "Test on-demand Blender MCP",
+        "repo_url": "",
+        "default_branch": "main",
+        "phase": "prototype",
+        "auto_create_repo": False,
+    }
+    agent.execute_job({"run": {"id": "r_boot"}, "task": {"kind": "bootstrap", "title": "Boot", "discipline": "tech", "agent": "codex", "instructions": ""}, "project": proj})
+    res_aud = agent.execute_job({"run": {"id": "r_aud"}, "task": {"kind": "execute", "title": "Audio", "discipline": "audio", "agent": "codex", "instructions": "make wav"}, "project": proj})
+    assert res_aud["status"] == "succeeded"
+    assert calls == []  # audio task never launches Blender
+
+    res_art = agent.execute_job({"run": {"id": "r_art"}, "task": {"kind": "execute", "title": "Art", "discipline": "blender_3d", "agent": "codex", "instructions": "make glb"}, "project": proj})
+    assert res_art["status"] == "succeeded"
+    assert calls[0] == "start:19876" and "stop" in calls
+    assert os.environ.get("BLENDER_MCP_PORT") is None  # cleaned up after execute
+

@@ -22,6 +22,7 @@ from smitharness.evolution.skills import SkillManager
 from smitharness.gitops.merge_queue import MergeQueue
 from smitharness.gitops.repo import bootstrap_game_repo
 from smitharness.harness.audio_dsp import verify_audio_directory
+from smitharness.harness.blender_mcp import BlenderMCPManager
 from smitharness.harness.blender_pbr import verify_art_directory
 from smitharness.harness.media_lock import probe_media_engines
 from smitharness.kernel.brain import build_brain
@@ -385,8 +386,11 @@ class SmitharnessAgent:
         )
         emit("system", f"Prepared {ws_mode} workspace at {wt_dir.name} (base {base_sha[:8]})")
         mcp_mgr = None
+        blender_mcp_mgr: BlenderMCPManager | None = None
+        blender_mcp_live = False
         temp_mcp_file: Path | None = None
         prev_unreal_mcp_env = os.environ.get("UNREAL_MCP_URL")
+        prev_blender_port_env = os.environ.get("BLENDER_MCP_PORT")
         try:
             if (
                 isinstance(engine_adapter, UnrealEngineAdapter)
@@ -403,6 +407,20 @@ class SmitharnessAgent:
                     else:
                         emit("system", "UE 5.9 live MCP unavailable; continuing in headless C++/Python mode")
 
+            if (
+                self.cfg.tools.enable_blender_live_mcp
+                and task.get("discipline") == "blender_3d"
+            ):
+                blender_mcp_mgr = BlenderMCPManager(
+                    self.cfg.tools.blender,
+                    port=self.cfg.tools.blender_mcp_port,
+                )
+                if blender_mcp_mgr.start(emit=lambda k, m: emit(k, m)):
+                    os.environ["BLENDER_MCP_PORT"] = str(blender_mcp_mgr.port)
+                    blender_mcp_live = True
+                else:
+                    emit("system", "Blender live MCP unavailable; continuing in headless bpy/smitharness-media mode")
+
             prompt = assemble_task_prompt(
                 repo_dir=wt_dir,
                 skills_dir=self.cfg.skills_dir,
@@ -412,6 +430,8 @@ class SmitharnessAgent:
                 tools_hint={
                     "godot": self.cfg.tools.godot,
                     "blender": self.cfg.tools.blender,
+                    "blender_mcp_live": blender_mcp_live,
+                    "blender_mcp_port": self.cfg.tools.blender_mcp_port,
                     "harness_cli": shutil.which("smitharness-tool") or "smitharness-tool",
                     "media_cli": shutil.which("smitharness-media") or "smitharness-media",
                     "media_engines": probe_media_engines(self.cfg),
@@ -425,9 +445,11 @@ class SmitharnessAgent:
                 timeout_sec=self.cfg.task_timeout_sec,
                 emit=lambda k, m: emit(k, m),
             )
-            # Release live Editor .uasset locks and strip temp .mcp.json before headless gates & Git commit
+            # Release live Editor / Blender MCP processes and strip temp .mcp.json before headless gates & Git commit
             if mcp_mgr is not None:
                 mcp_mgr.stop_gracefully()
+            if blender_mcp_mgr is not None:
+                blender_mcp_mgr.stop_gracefully()
             if temp_mcp_file is not None and temp_mcp_file.exists():
                 temp_mcp_file.unlink(missing_ok=True)
                 temp_mcp_file = None
@@ -493,12 +515,18 @@ class SmitharnessAgent:
         finally:
             if mcp_mgr is not None:
                 mcp_mgr.stop_gracefully()
+            if blender_mcp_mgr is not None:
+                blender_mcp_mgr.stop_gracefully()
             if temp_mcp_file is not None and temp_mcp_file.exists():
                 temp_mcp_file.unlink(missing_ok=True)
             if prev_unreal_mcp_env is None:
                 os.environ.pop("UNREAL_MCP_URL", None)
             else:
                 os.environ["UNREAL_MCP_URL"] = prev_unreal_mcp_env
+            if prev_blender_port_env is None:
+                os.environ.pop("BLENDER_MCP_PORT", None)
+            else:
+                os.environ["BLENDER_MCP_PORT"] = prev_blender_port_env
             self.merge_queue.cleanup_worktree(repo_dir, wt_dir, slug, run_id, default_branch=branch, mode=ws_mode)
 
     def _verify_discipline_gate(

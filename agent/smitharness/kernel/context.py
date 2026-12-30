@@ -97,6 +97,16 @@ def assemble_task_prompt(
     models_mirror = adapter.asset_models_rel
     audio_mirror = adapter.asset_audio_rel
     engine_section = engine_prompt_rules or f"- Game Engine: {adapter.display_name} (`{adapter.engine_id}`)"
+    blender_mcp_port = tools_hint.get("blender_mcp_port", 9876)
+    if tools_hint.get("blender_mcp_live"):
+        blender_mcp_line = (
+            f"- **Blender MCP Server (`blender`)**: Live on-demand `ahujasid/mcp-for-blender` connected to Blender 5.3 on `localhost:{blender_mcp_port}` "
+            "(`get_scene_info`, `execute_blender_code`, `get_viewport_screenshot`, etc.) — use for interactive 3D modeling, UV, PBR shaders, Armature rigging, animation, and viewport screenshot inspection."
+        )
+    else:
+        blender_mcp_line = (
+            "- **Blender Automation**: Use headless `Blender --background` bpy scripts and `smitharness-media` (live Blender MCP is launched on-demand only during `blender_3d` tasks)."
+        )
 
     return f"""You are working as a specialist subagent inside a Smitharness {adapter.display_name} game repository.
 Work ONLY inside the current working directory. Do NOT push to git remote or switch branches (Smitharness Merge Queue handles merging and pushing).
@@ -116,7 +126,7 @@ Work ONLY inside the current working directory. Do NOT push to git remote or swi
 
 ## Shared Multimodal Art, Audio & Verification Toolchain (Available on this compute node)
 - Blender 5.3 binary: `{tools_hint.get('blender', '')}`
-- **Blender MCP Server (`blender`)**: Live `ahujasid/mcp-for-blender` connected to Blender 5.3 on `localhost:9876` (`get_scene_info`, `execute_blender_code`, `get_viewport_screenshot`, etc.) — use for interactive 3D modeling, UV, PBR shaders, Armature rigging, animation, and viewport screenshot inspection.
+{blender_mcp_line}
 - **Blender Specialist Skills (`arjun988/blender-skills`)**: 96 specialist skills installed (`~/.smitharness/vendor/blender-skills/SKILLS_GUIDE.md`).
 - **Local Apple Silicon AI Multimodal Media CLI**: `{tools_hint.get('media_cli', 'smitharness-media')}` (engines ready: `{tools_hint.get('media_engines', {})}`)
   - Generate real looping AI BGM (.ogg) via local ACE-Step 1.5: `smitharness-media audio-music --prompt "<style>" --bpm 132 --duration 20 --out audio/exports/<name>.ogg --mirror {audio_mirror}/<name>.ogg`

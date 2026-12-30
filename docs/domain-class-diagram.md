@@ -290,7 +290,7 @@ classDiagram
     class ClaudeCodeAdapter {
         +str agent_id
         +str command
-        -_blender_mcp_config() str
+        -_live_mcp_config() str
         +probe() AgentStatus
         +run(cwd, prompt, read_only, timeout_sec, emit) AgentRunResult
     }
