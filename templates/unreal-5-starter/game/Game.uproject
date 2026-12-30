@@ -12,7 +12,14 @@
   ],
   "Plugins": [
     { "Name": "ModelContextProtocol", "Enabled": true },
+    { "Name": "ToolsetRegistry", "Enabled": true },
+    { "Name": "EditorToolset", "Enabled": true },
+    { "Name": "BlueprintToolsets", "Enabled": true },
+    { "Name": "AutomationTestToolset", "Enabled": true },
+    { "Name": "SceneCaptureToolset", "Enabled": true },
     { "Name": "PythonScriptPlugin", "Enabled": true },
+    { "Name": "EditorScriptingUtilities", "Enabled": true },
+    { "Name": "EnhancedInput", "Enabled": true },
     { "Name": "PCG", "Enabled": true },
     { "Name": "GameplayAbilities", "Enabled": true },
     { "Name": "Interchange", "Enabled": true }

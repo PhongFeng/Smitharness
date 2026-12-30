@@ -89,7 +89,10 @@ class UnrealMCPManager:
             "-NoSplash",
             "-NoSound",
             "-Unattended",
-            f"-MCPPort={self.port}",
+            "-NullRHI",
+            "-notraceserver",
+            "-ModelContextProtocolStartServer",
+            f"-ModelContextProtocolPort={self.port}",
         ]
         if emit:
             emit("system", f"Launching Unreal Engine 5.9 Editor for live MCP at {self.endpoint_url}")
@@ -143,3 +146,7 @@ class UnrealMCPManager:
                 pass
         except Exception:
             pass
+        for _ in range(15):
+            if not self.is_mcp_alive(timeout_sec=0.2):
+                break
+            time.sleep(0.2)

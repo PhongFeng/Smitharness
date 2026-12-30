@@ -7,6 +7,7 @@ import platform
 import shutil
 import subprocess
 import tarfile
+import tempfile
 import zipfile
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -97,14 +98,14 @@ class UnrealEngineAdapter:
 
     @staticmethod
     def find_uproject(repo_dir: Path) -> Path | None:
-        game_dir = repo_dir / "game"
+        game_dir = repo_dir.resolve() / "game"
         direct = game_dir / "Game.uproject"
         if direct.exists():
-            return direct
+            return direct.resolve()
         if game_dir.exists():
             matches = sorted(game_dir.glob("*.uproject"))
             if matches:
-                return matches[0]
+                return matches[0].resolve()
         return None
 
     @staticmethod
@@ -114,6 +115,26 @@ class UnrealEngineAdapter:
         ddc.mkdir(parents=True, exist_ok=True)
         env["UE-LocalDataCachePath"] = str(ddc)
         return env
+
+    @staticmethod
+    def _run_ue_cmd(
+        cmd: list[str],
+        *,
+        timeout_sec: int,
+        env: dict[str, str],
+    ) -> tuple[int, str]:
+        """Run a UE tool capturing combined output to a temp file so forked daemons (e.g. UnrealTraceServer) never hang stdout pipes."""
+        with tempfile.TemporaryFile(mode="w+b") as out_f:
+            proc = subprocess.run(
+                cmd,
+                stdout=out_f,
+                stderr=subprocess.STDOUT,
+                timeout=timeout_sec,
+                env=env,
+            )
+            out_f.seek(0)
+            text = out_f.read().decode("utf-8", errors="replace")
+            return proc.returncode, text
 
     def make_mcp_manager(self, cfg: "AgentConfig") -> UnrealMCPManager | None:
         root = self.resolve_engine_root(cfg)
@@ -170,7 +191,7 @@ class UnrealEngineAdapter:
             "Target Engine: Unreal Engine 5.9+ (Multi-platform native build, non-Web; persistent hot-cache workspace).\n"
             "- Author core gameplay logic in pure-text C++ (`game/Source/`) and keep Blueprints as thin data/assembly shells.\n"
             "- Keep World Partition + OFPA (One File Per Actor) enabled; chain tasks that touch binary `.uasset`/`.umap` files serially to avoid binary merge conflicts.\n"
-            "- Use Unreal 5.9 official MCP (`PythonScriptingTools`: `search_symbols`, `grep_stubs`, `execute_python`) and `Content/Python/init_unreal.py` toolsets for interactive level/material/PCG authoring.\n"
+            "- Use Unreal 5.9 official MCP (`list_toolsets`, `describe_tools`, `call_tool` across `EditorToolset`, `BlueprintToolsets`, `AutomationTestToolset`, `SceneCaptureToolset`, and `Content/Python/init_unreal.py` `SmitharnessToolset`) for interactive level/material/PCG authoring.\n"
             "- Use discipline='engine_dev' for C++/Unreal tasks; do NOT create separate RunUAT packaging tasks (Smitharness auto-appends per-platform verify/package tasks)."
         )
 
@@ -179,7 +200,7 @@ class UnrealEngineAdapter:
         mcp_url = f"http://127.0.0.1:{cfg.unreal.mcp_port}/mcp"
         return (
             f"- Game Engine: **Unreal Engine 5.9+** (`{root or cfg.unreal.engine_root or 'not configured'}`)\n"
-            f"- **Official Unreal MCP (`unreal`)**: `{mcp_url}` (use `search_symbols` / `grep_stubs` / `execute_python` and project `SmitharnessToolset` when live).\n"
+            f"- **Official Unreal MCP (`unreal`)**: `{mcp_url}` (discover via `list_toolsets` / `describe_tools` and invoke via `call_tool`, including project `SmitharnessToolset` when live).\n"
             f"- Mirror exported 3D `.glb` assets to `{self.asset_models_rel}/` and audio clips to `{self.asset_audio_rel}/` (tracked via Git LFS) and import via Interchange Python scripts.\n"
             f"- Persistent workspace preserves `Intermediate/`, `Binaries/`, and shared DDC — never delete build caches manually.\n"
             f"- Validate C++ compile, Python asset/OFPA checks & Automation tests locally: `smitharness-tool engine-verify --repo .`"
@@ -220,87 +241,126 @@ class UnrealEngineAdapter:
         if source_dir.exists() and build_bat.exists():
             host_plat = "Win64" if platform.system().lower() == "windows" else ("Mac" if platform.system().lower() == "darwin" else "Linux")
             target_name = f"{uproject.stem}Editor"
-            ubt = subprocess.run(
+            ubt_rc, ubt_out = self._run_ue_cmd(
                 [str(build_bat), target_name, host_plat, "Development", f"-Project={uproject}", "-WaitMutex", "-FromMsBuild"],
-                capture_output=True,
-                text=True,
-                timeout=timeout_sec,
+                timeout_sec=timeout_sec,
                 env=env,
             )
-            if ubt.returncode != 0:
+            if ubt_rc != 0:
                 import_ok = False
-                tail = [ln.strip() for ln in (ubt.stdout + "\n" + ubt.stderr).splitlines() if "error" in ln.lower()][:10]
-                errors.extend(tail or [f"UnrealBuildTool failed with exit code {ubt.returncode}"])
+                tail = [ln.strip() for ln in ubt_out.splitlines() if "error" in ln.lower()][:10]
+                errors.extend(tail or [f"UnrealBuildTool failed with exit code {ubt_rc}"])
 
         # 2. Headless Python asset / reference / OFPA validation
         val_script = uproject.parent / "Content" / "Python" / "smitharness_validate.py"
         if import_ok and val_script.exists() and editor_cmd.exists():
-            val = subprocess.run(
-                [
-                    str(editor_cmd),
-                    str(uproject),
-                    "-run=pythonscript",
-                    f"-script={val_script}",
-                    "-stdout",
-                    "-unattended",
-                    "-nop4",
-                    "-nosplash",
-                    "-NullRHI",
-                ],
-                capture_output=True,
-                text=True,
-                timeout=timeout_sec,
-                env=env,
-            )
-            for line in val.stdout.splitlines():
-                if "SMITHARNESS_UE_VALIDATE_JSON:" in line:
+            val_env = dict(env)
+            val_out_file = Path(tempfile.mkdtemp(prefix="smitharness-ue-val-")) / "report.json"
+            val_env["SMITHARNESS_UE_VALIDATE_OUT"] = str(val_out_file)
+            try:
+                val_rc, val_out = self._run_ue_cmd(
+                    [
+                        str(editor_cmd),
+                        str(uproject),
+                        "-run=pythonscript",
+                        f"-script={val_script}",
+                        "-stdout",
+                        "-FullStdOutLogOutput",
+                        "-unattended",
+                        "-nop4",
+                        "-nosplash",
+                        "-NullRHI",
+                        "-notraceserver",
+                    ],
+                    timeout_sec=timeout_sec,
+                    env=val_env,
+                )
+                vdata: dict[str, Any] | None = None
+                if val_out_file.exists():
                     try:
-                        vdata = json.loads(line.split("SMITHARNESS_UE_VALIDATE_JSON:", 1)[1].strip())
-                        if not vdata.get("passed", True):
-                            import_ok = False
-                            errors.extend([str(i) for i in (vdata.get("issues") or [])][:15])
+                        vdata = json.loads(val_out_file.read_text(encoding="utf-8"))
                     except json.JSONDecodeError:
-                        pass
-            if val.returncode != 0 and import_ok:
-                import_ok = False
-                errors.append(f"Unreal Python asset validator exited {val.returncode}")
+                        vdata = None
+                if vdata is None:
+                    for line in val_out.splitlines():
+                        if "SMITHARNESS_UE_VALIDATE_JSON:" in line:
+                            try:
+                                vdata = json.loads(line.split("SMITHARNESS_UE_VALIDATE_JSON:", 1)[1].strip())
+                            except json.JSONDecodeError:
+                                pass
+                if vdata is not None and not vdata.get("passed", True):
+                    import_ok = False
+                    errors.extend([str(i) for i in (vdata.get("issues") or [])][:15])
+                if val_rc != 0 and import_ok:
+                    import_ok = False
+                    err_tail = [ln.strip() for ln in val_out.splitlines() if "Error:" in ln or "Exception:" in ln][-8:]
+                    errors.extend(err_tail or [f"Unreal Python asset validator exited {val_rc}"])
+            finally:
+                shutil.rmtree(val_out_file.parent, ignore_errors=True)
 
-        # 3. Headless Automation Tests
+        # 3. Headless Automation Tests (scoped to Project.Smitharness / Project.Game with structured index.json report)
         if import_ok and editor_cmd.exists():
-            auto = subprocess.run(
-                [
-                    str(editor_cmd),
-                    str(uproject),
-                    '-ExecCmds=Automation RunTests Project;Quit',
-                    "-unattended",
-                    "-nop4",
-                    "-nosplash",
-                    "-NullRHI",
-                    "-stdout",
-                    "-TestExit=Automation Test Queue Empty",
-                ],
-                capture_output=True,
-                text=True,
-                timeout=timeout_sec,
-                env=env,
-            )
-            combined = auto.stdout + "\n" + auto.stderr
-            for line in combined.splitlines():
-                if "SMITHARNESS_TESTS_JSON:" in line:
+            report_dir = Path(tempfile.mkdtemp(prefix="smitharness-ue-auto-"))
+            try:
+                auto_rc, combined = self._run_ue_cmd(
+                    [
+                        str(editor_cmd),
+                        str(uproject),
+                        "-ExecCmds=Automation RunTests Project.Smitharness+Project.Game;Quit",
+                        f"-ReportExportPath={report_dir}",
+                        "-unattended",
+                        "-nop4",
+                        "-nosplash",
+                        "-NullRHI",
+                        "-stdout",
+                        "-FullStdOutLogOutput",
+                        "-notraceserver",
+                        "-TestExit=Automation Test Queue Empty",
+                    ],
+                    timeout_sec=timeout_sec,
+                    env=env,
+                )
+                for line in combined.splitlines():
+                    if "SMITHARNESS_TESTS_JSON:" in line:
+                        try:
+                            test_details = json.loads(line.split("SMITHARNESS_TESTS_JSON:", 1)[1].strip())
+                        except json.JSONDecodeError:
+                            pass
+
+                report_json = report_dir / "index.json"
+                failed_tests: list[str] = []
+                if report_json.exists():
                     try:
-                        test_details = json.loads(line.split("SMITHARNESS_TESTS_JSON:", 1)[1].strip())
-                    except json.JSONDecodeError:
+                        rep = json.loads(report_json.read_text(encoding="utf-8-sig"))
+                        failed_count = int(rep.get("failed", 0) or 0)
+                        succeeded_count = int(rep.get("succeeded", 0) or 0) + int(rep.get("succeededWithWarnings", 0) or 0)
+                        for tc in rep.get("tests") or []:
+                            if str(tc.get("state", "")).lower() not in ("success", "skipped"):
+                                failed_tests.append(f"{tc.get('fullTestPath', tc.get('testDisplayName', 'test'))}: {tc.get('state')}")
+                        if not test_details:
+                            test_details = {
+                                "passed": failed_count == 0 and succeeded_count > 0,
+                                "total": succeeded_count + failed_count,
+                                "failed": failed_count,
+                            }
+                        if failed_count > 0:
+                            tests_ok = False
+                            errors.extend(failed_tests[:10] or [f"{failed_count} Unreal Automation test(s) failed"])
+                    except Exception:
                         pass
-            failed_tests = [ln.strip() for ln in combined.splitlines() if "Result={Fail}" in ln or "AutomationTest: Error:" in ln]
-            if failed_tests:
-                tests_ok = False
-                errors.extend(failed_tests[:10])
-            if auto.returncode != 0 and not test_details.get("passed", False):
-                tests_ok = False
-                if not failed_tests:
-                    errors.append(f"Unreal Automation tests exited {auto.returncode}")
-            if not test_details:
-                test_details = {"passed": tests_ok, "failed_lines": len(failed_tests)}
+                else:
+                    failed_tests = [ln.strip() for ln in combined.splitlines() if "Result={Fail}" in ln]
+                    if failed_tests:
+                        tests_ok = False
+                        errors.extend(failed_tests[:10])
+                if auto_rc != 0 and not test_details.get("passed", False):
+                    tests_ok = False
+                    if not failed_tests:
+                        errors.append(f"Unreal Automation tests exited {auto_rc}")
+                if not test_details:
+                    test_details = {"passed": tests_ok, "failed_lines": len(failed_tests)}
+            finally:
+                shutil.rmtree(report_dir, ignore_errors=True)
 
         return EngineVerifyResult(
             passed=import_ok and tests_ok and len(errors) == 0,
@@ -379,12 +439,13 @@ class UnrealEngineAdapter:
             "-archive",
             f"-archivedirectory={stage_dir}",
             "-unattended",
+            "-notraceserver",
         ]
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout_sec, env=env)
+        uat_rc, uat_out = self._run_ue_cmd(cmd, timeout_sec=timeout_sec, env=env)
         errors: list[str] = []
-        if proc.returncode != 0:
-            err_lines = [ln.strip() for ln in (proc.stdout + "\n" + proc.stderr).splitlines() if "error:" in ln.lower()][:10]
-            errors.extend(err_lines or [f"RunUAT BuildCookRun ({ue_plat}) failed with exit code {proc.returncode}"])
+        if uat_rc != 0:
+            err_lines = [ln.strip() for ln in uat_out.splitlines() if "error:" in ln.lower()][:10]
+            errors.extend(err_lines or [f"RunUAT BuildCookRun ({ue_plat}) failed with exit code {uat_rc}"])
             return EngineExportResult(passed=False, engine=self.engine_id, errors=errors)
 
         slug = repo_dir.name
@@ -434,20 +495,20 @@ class UnrealEngineAdapter:
         env = self._ue_env(cfg)
         env["SMITHARNESS_QA_OUT_DIR"] = str(shots_dir)
         env["SMITHARNESS_QA_VIDEO_SEC"] = str(cfg.unreal.qa_video_sec)
-        proc = subprocess.run(
+        qa_rc, _qa_out = self._run_ue_cmd(
             [
                 str(editor_cmd),
                 str(uproject),
                 "-run=pythonscript",
                 f"-script={qa_script}",
                 "-stdout",
+                "-FullStdOutLogOutput",
                 "-unattended",
                 "-nop4",
                 "-nosplash",
+                "-notraceserver",
             ],
-            capture_output=True,
-            text=True,
-            timeout=600,
+            timeout_sec=600,
             env=env,
         )
         pngs = sorted(shots_dir.glob("*.png"))
@@ -476,8 +537,8 @@ class UnrealEngineAdapter:
 
         stddev = max((_image_stddev(p) for p in pngs), default=0.0)
         errors: list[str] = []
-        if proc.returncode != 0:
-            errors.append(f"Unreal QA capture exited {proc.returncode}")
+        if qa_rc != 0:
+            errors.append(f"Unreal QA capture exited {qa_rc}")
         if not pngs:
             errors.append("Unreal QA capture produced zero screenshots")
         return WebQAResult(

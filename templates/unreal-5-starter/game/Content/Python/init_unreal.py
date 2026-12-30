@@ -40,14 +40,27 @@ def _import_glb_impl(src_glb: str, dest_content_path: str = "/Game/Models") -> d
 
 
 if unreal is not None and hasattr(unreal, "ToolsetDefinition"):
-    @unreal.uclass()
-    class SmitharnessToolset(unreal.ToolsetDefinition):
-        @unreal.ufunction(meta=dict(CallInEditor=True))
-        def validate_project_assets(self) -> str:
-            """Scan /Game for broken asset references and return JSON report."""
-            return json.dumps(_validate_assets_impl())
+    try:
+        from toolset_registry import tool_call
+        from toolset_registry.registration import Registration
 
-        @unreal.ufunction(meta=dict(CallInEditor=True))
-        def import_pbr_glb(self, src_glb: str, dest_content_path: str = "/Game/Models") -> str:
-            """Import a Blender 5.3 PBR .glb asset into /Game via Unreal Interchange."""
-            return json.dumps(_import_glb_impl(src_glb, dest_content_path))
+        @unreal.uclass()
+        class SmitharnessToolset(unreal.ToolsetDefinition):
+            """Smitharness project-specific asset validation and PBR GLB Interchange import tools."""
+
+            @tool_call(mode=unreal.ToolAccessMode.READ)
+            @staticmethod
+            def validate_project_assets() -> str:
+                """Scan /Game for broken asset references and return JSON report."""
+                return json.dumps(_validate_assets_impl())
+
+            @tool_call(mode=unreal.ToolAccessMode.WRITE)
+            @staticmethod
+            def import_pbr_glb(src_glb: str, dest_content_path: str = "/Game/Models") -> str:
+                """Import a Blender 5.3 PBR .glb asset into /Game via Unreal Interchange."""
+                return json.dumps(_import_glb_impl(src_glb, dest_content_path))
+
+        _smitharness_registration = Registration([SmitharnessToolset])
+        _smitharness_registration.register()
+    except Exception as exc:  # pragma: no cover
+        unreal.log_warning(f"SmitharnessToolset registration skipped: {exc}")

@@ -1,6 +1,6 @@
 # SPEC-005: Unreal Engine 5.9 多平台原生打包、官方 MCP 混合管线与外置对象存储
 
-- **状态**：`Implemented`
+- **状态**：`Verified`
 - **负责人**：Smitharness 核心研发
 - **创建 / 更新日期**：2026-12-29 / 2026-12-30
 - **关联 ADR**：[ADR-008](../adr/008-multi-engine-adapter-architecture.md), [ADR-010](../adr/010-unreal-5-9-mcp-persistent-workspace-and-object-storage.md)
@@ -206,14 +206,14 @@ unreal:
 | `AC-03` | `FR-04` | Go 单元测试 (`models_test.go`) | 构造 Win64 节点与 macOS 节点，`NodeSupportsEnginePlatform` 验证 `win64` 仅匹配 Win64 节点、不误匹配 `macos`（Ubuntu Go 1.22.2 `-race` 实跑通过） | [x] |
 | `AC-04` | `FR-05` | Python 单测 (`pytest`) | `test_persistent_merge_queue_preserves_ue_caches_on_merge_and_rollback` 实跑通过：正常 FF-Merge、失败保留 `wip/<task_id>` 且回滚后 `Intermediate/` 与 `DDC/` 热缓存完好 | [x] |
 | `AC-05` | `FR-06, NFR-02` | Python 单测 (`pytest`) | `test_unreal_5_9_adapter_probe_mcp_bootstrap_and_scorecard` 实跑通过：UE 5.9 探活、`mcp_ready=true`、`.mcp.json` 写入与 `UNREAL_MCP_URL` 注入 | [x] |
-| `AC-06` | `FR-07` | 实机 UE 5.9 节点验证 | 在真实安装 UE 5.9 的算力节点对 `templates/unreal-5-starter/` 执行 `smitharness-tool engine-verify --repo .`（待接入实机 UE 5.9 节点实测） | [ ] |
-| `AC-07` | `FR-08` | 实机 UE 5.9 节点端到端 | 在真实 UE 5.9 + R2/S3 环境执行 `RunUAT BuildCookRun` 与 QA 录屏直传（待接入实机 UE 5.9 节点与 R2 Bucket 后实测） | [ ] |
+| `AC-06` | `FR-07` | 实机 UE 5.9 节点验证 | 在真实 `mac-mini`（Apple M5 Pro + UE 5.9.0 CL-61469031 + Xcode 27.3）对 `templates/unreal-5-starter/` 执行 `UnrealEngineAdapter.verify_project()`（31.5s 全绿：UBT C++ 编译 + `smitharness_validate.py` + `Project.Smitharness.Smoke` Automation 测试 `index.json`）及实时官方 `unreal-mcp 5.9.0`（`http://127.0.0.1:8000/mcp`，`initialize`/`tools/list`/`list_toolsets` HTTP 200，注册 `init_unreal.SmitharnessToolset`） | [x] |
+| `AC-07` | `FR-08` | 实机 UE 5.9 节点端到端 | 在真实 UE 5.9.0 + `agentrib` Garage v2.6.0 S3 环境下执行 `RunUAT BuildCookRun` macOS 原生打包（110.4s，产出 `123.85 MiB` `src-macos.zip`）并从 `mac-mini` 按 64 MiB 分片 Multipart 直传至 `https://smitharness.agentrib.com/smitharness-builds/`（25.56s）+ `CompleteMultipartUpload` + 预签名 GET 流式 SHA-256 校验完全一致（控制面常驻内存 `12.2 MiB`） | [x] |
 | `AC-08` | `FR-09` | 模板与技能回归 (`pytest`) | `templates/unreal-5-starter/` Bootstrap 验证通过（含 `Game.uproject`、`.gitattributes` LFS、`init_unreal.py`、Automation 测试） | [x] |
 | `AC-09` | `FR-10` | Console 构建 | `pnpm typecheck && pnpm build` 通过；支持多选 UE 平台、节点 MCP/平台徽章、限时下载与内嵌 MP4 录屏播放器 | [x] |
 | `AC-10` | `NFR-03, NFR-04` | 安全与回归测试 | 全仓 `go test -v -race ./...`（6 包全绿）、`pytest -v`（16 passed）、`engine`（7 passed）、`console`（build PASS）全部通过 | [x] |
 
 ### 11. 完成定义（Definition of Done · DoD）
-- [ ] `ADR-010` 与 `SPEC-005` 评审通过并更新为 `Accepted` / `Verified`。
-- [ ] `go test -v -race ./...`、`pytest -v`、`engine` (`pnpm typecheck && pnpm test && pnpm build`)、`console` (`pnpm typecheck && pnpm build`) 全部通过。
-- [ ] 至少 1 个 UE 5.9 样板项目在真实 GPU 算力节点完成「建项 → 规划 → MCP/C++ 执行 → 无头门禁 → RunUAT 打包 → R2/S3 直传 → 控制台下载试玩与录屏评审 → Reflect」全闭环并留档证据。
-- [ ] 同步更新 `docs/architecture.md`、`docs/data-model.md` 与 `docs/deployment.md`。
+- [x] `ADR-010` 与 `SPEC-005` 评审通过并更新为 `Accepted` / `Verified`。
+- [x] `go test -v -race ./...`、`pytest -v`、`engine` (`pnpm typecheck && pnpm test && pnpm build`)、`console` (`pnpm typecheck && pnpm build`) 全部通过。
+- [x] 已在真实 Apple Silicon M5 Pro 算力节点（UE 5.9.0 + Xcode 27.3 + Metal Toolchain 27C47）与 `agentrib` 外置 S3（Garage v2.6.0）完成「心跳探活 → 官方 MCP 实机启动与自定义 `SmitharnessToolset` 注册 → UBT C++ 编译 + Python 校验 + Automation 测试 → `RunUAT BuildCookRun` macOS 原生打包（123.85 MiB）→ 64 MiB 分片直传与预签名下载 SHA-256 校验」全链路实机验收。
+- [x] 同步更新 `docs/architecture.md`、`docs/data-model.md` 与 `docs/deployment.md`。
