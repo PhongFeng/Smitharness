@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Smitharness 是 AI 原生、多模态、可进化的游戏开发 Agent。通过控制台调度多种协作 Agent CLI，完成模型动画、代码音效、UI 与引擎开发，以独立 Git 仓库持续迭代并持续进化。">
+  <meta name="description" content="Smitharness 是 AI 原生、多模态、可进化的游戏开发 Agent。通过控制台调度多种协作 Agent CLI，串联本地 AI 3D 动捕、AI 音乐拟音、UI 与多引擎开发（自研 AI Native 引擎 Smitharness Engine、Godot 4、Unreal Engine 5.9），以独立 Git 仓库持续迭代并持续进化。">
   <meta name="theme-color" content="#09090b">
   <title>Smitharness · AI 原生、多模态、可进化的游戏开发 Agent</title>
   <link rel="canonical" href="https://smitharness.agentrib.com/">
@@ -292,6 +292,105 @@
     .git-row .ok { color: var(--emerald); }
     .git-row .amber { color: var(--accent-soft); }
 
+    /* Engines Section — Spotlight on AI-Native Smitharness Engine */
+    .engine-spotlight {
+      position: relative; overflow: hidden;
+      border-radius: 20px; padding: 32px;
+      background:
+        radial-gradient(ellipse 55% 45% at 85% 0%, rgba(245, 158, 11, 0.11), transparent 65%),
+        linear-gradient(180deg, rgba(24, 24, 28, 0.88) 0%, rgba(13, 13, 16, 0.96) 100%);
+      border: 1px solid rgba(245, 158, 11, 0.32);
+      box-shadow:
+        inset 0 1px 0 rgba(251, 191, 36, 0.18),
+        0 24px 64px -24px rgba(0, 0, 0, 0.8);
+      display: grid; gap: 24px;
+      margin-bottom: 16px;
+    }
+    .se-head {
+      display: flex; align-items: flex-start; justify-content: space-between;
+      flex-wrap: wrap; gap: 16px;
+    }
+    .se-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 10px; }
+    .se-pill-flag {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 4px 10px; border-radius: 999px;
+      font-family: var(--mono); font-size: 11px; font-weight: 600; letter-spacing: 0.05em;
+      color: #09090b;
+      background: linear-gradient(180deg, #fcd34d 0%, #f59e0b 100%);
+    }
+    .se-pill-meta {
+      padding: 4px 10px; border-radius: 999px;
+      font-family: var(--mono); font-size: 11px; color: #d4d4d8;
+      background: rgba(255, 255, 255, 0.04); border: 1px solid var(--border);
+    }
+    .se-head h3 {
+      font-family: var(--display); font-size: clamp(24px, 2.4vw, 30px);
+      letter-spacing: -0.03em; line-height: 1.2;
+    }
+    .se-lead {
+      font-size: 14.5px; color: var(--muted); max-width: 68ch; line-height: 1.72; margin-top: 8px;
+    }
+    .pain-matrix {
+      border-radius: 14px; border: 1px solid var(--border);
+      background: rgba(9, 9, 11, 0.82); overflow: hidden;
+    }
+    .pain-header, .pain-row {
+      display: grid; grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.08fr);
+      gap: 18px; padding: 13px 18px; align-items: start;
+    }
+    .pain-header {
+      background: rgba(255, 255, 255, 0.03); border-bottom: 1px solid var(--border);
+      font-family: var(--mono); font-size: 11px; font-weight: 600;
+      letter-spacing: 0.06em; text-transform: uppercase;
+    }
+    .pain-header .col-old { color: #fca5a5; }
+    .pain-header .col-new { color: var(--emerald); }
+    .pain-row { border-bottom: 1px solid var(--border); font-size: 13.5px; line-height: 1.62; }
+    .pain-row:last-child { border-bottom: none; }
+    .pain-old { color: var(--muted); display: flex; gap: 9px; align-items: baseline; }
+    .pain-old strong { color: #e4e4e7; font-weight: 600; }
+    .pain-old .mark {
+      flex: none; font-family: var(--mono); font-size: 12px; color: #f87171; font-weight: 700;
+    }
+    .pain-new { color: #d4d4d8; display: flex; gap: 9px; align-items: baseline; }
+    .pain-new strong { color: #fef3c7; font-weight: 600; }
+    .pain-new .mark {
+      flex: none; font-family: var(--mono); font-size: 12px; color: var(--emerald); font-weight: 700;
+    }
+    .pain-row code {
+      font-family: var(--mono); font-size: 12px; padding: 1px 5px; border-radius: 5px;
+      background: rgba(255, 255, 255, 0.06); color: #fde68a;
+    }
+    .se-bar {
+      display: flex; align-items: center; justify-content: space-between;
+      flex-wrap: wrap; gap: 14px;
+      padding: 12px 16px; border-radius: 12px;
+      background: #09090b; border: 1px solid var(--border);
+    }
+    .se-modes {
+      display: inline-flex; align-items: center; gap: 4px;
+      padding: 3px; border-radius: 9px;
+      background: rgba(255, 255, 255, 0.03); border: 1px solid var(--border);
+    }
+    .se-mode-btn {
+      border: 0; background: transparent; color: var(--muted); cursor: pointer;
+      font-family: var(--mono); font-size: 11.5px; font-weight: 600;
+      padding: 5px 11px; border-radius: 6px; transition: background .16s, color .16s;
+    }
+    .se-mode-btn:hover { color: var(--ink); }
+    .se-mode-btn[aria-pressed="true"] {
+      background: rgba(245, 158, 11, 0.16); color: #fde68a;
+      box-shadow: inset 0 0 0 1px rgba(245, 158, 11, 0.42);
+    }
+    .se-runtime-info {
+      font-family: var(--mono); font-size: 11.5px; color: #d4d4d8;
+      display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+    }
+    .se-runtime-info b { color: var(--accent-soft); font-weight: 600; }
+    .se-runtime-info .sep { color: var(--dim); }
+    .engine-tag-sky { color: var(--sky); }
+    .engine-tag-emerald { color: var(--emerald); }
+
     /* Architecture 3-tier */
     .arch-grid {
       display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px;
@@ -354,6 +453,9 @@
       .span-7, .span-5, .span-6, .span-4 { grid-column: span 12; }
       .vp-loop { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .nav-links { display: none; }
+      .engine-spotlight { padding: 22px; }
+      .pain-header { display: none; }
+      .pain-row { grid-template-columns: 1fr; gap: 8px; padding: 14px; }
     }
   </style>
 </head>
@@ -368,6 +470,7 @@
       </a>
       <nav class="nav-links" aria-label="主导航">
         <a href="#pipeline">制作管线</a>
+        <a href="#engines">游戏引擎</a>
         <a href="#architecture">系统架构</a>
         <a href="#evolution">可进化机制</a>
       </nav>
@@ -388,13 +491,13 @@
             <span class="grad">可进化的游戏开发 Agent</span>
           </h1>
           <p class="hero-lead">
-            Smitharness 部署在算力节点上，以极简 AI 原生内核驱动真实游戏工作室迭代流程：为每款游戏维护独立 Git 仓库，协同多种外部 Agent CLI，串联建模动画、代码音效、UI 与引擎开发，并通过确定性验证门禁与经验沉淀持续进化。
+            Smitharness 部署在算力节点上，以极简 AI 原生内核驱动真实游戏工作室迭代流程：为每款游戏维护独立 Git 仓库，协同多种外部 Agent CLI，串联本地 AI 3D 动捕、AI 音乐拟音、UI 与多引擎开发，并通过确定性验证门禁与经验沉淀持续进化。
           </p>
           <div class="hero-tags">
             <span class="tag"><i></i>极简 AI 原生内核</span>
             <span class="tag"><i></i>可扩展多 Agent CLI</span>
-            <span class="tag"><i></i>Blender MCP &amp; PBR 动画</span>
-            <span class="tag"><i></i>代码音效 &amp; UI 管线</span>
+            <span class="tag"><i></i>Blender MCP &amp; AI 3D 动捕</span>
+            <span class="tag"><i></i>AI 音乐拟音 &amp; UI 管线</span>
             <span class="tag"><i></i>独立 Git 持续迭代</span>
           </div>
         </div>
@@ -448,36 +551,34 @@
         <div class="sec-head">
           <div class="sec-label">Production Pipeline</div>
           <h2>制作管线：从资产到可试玩构建的确定性闭环</h2>
-          <p>拒绝一次性瀑布式 Demo。所有模型、骨骼动画、音效、UI 与引擎工程全部沉淀为可复现脚本，纳入每款游戏独立的 Git 仓库持续迭代，并面向多引擎演进。</p>
+          <p>拒绝一次性瀑布式 Demo。所有 3D 模型、光学动捕动画、AI 音乐拟音、UI 与引擎工程全部沉淀为可复现工作流，纳入每款游戏独立的 Git 仓库持续迭代。</p>
         </div>
 
         <div class="bento">
           <article class="bento-card span-7">
             <div>
-              <div class="bento-tag">01 · 3D ART, RIGGING &amp; ANIMATION</div>
-              <h3>Blender MCP 与 PBR 骨骼动画管线</h3>
-              <p>协作 Agent 通过专业技能集与 Blender MCP 交互式完成建模、UV 展开、PBR 材质、骨骼绑定与动画制作，并结合视口截图视觉自检；最终导出标准 <code>.glb</code> 与可复现 <code>bpy</code> 脚本入库，由确定性门禁校验面数、材质与四视角预览。</p>
+              <div class="bento-tag">01 · AI 3D, MOCAP &amp; BLENDER MCP</div>
+              <h3>本地 AI 3D、动捕重定向与 Blender MCP</h3>
+              <p>通过 <code>mflux</code> 概念图与 <code>Hunyuan3D-2.1-mlx</code> 生成 PBR 网格，结合 Blender 5.3 MCP 交互式建模、减面接地与材质精修，并从 CMU 光学动捕库自动重定向骨骼动画；最终导出标准 <code>.glb</code> 入库，由确定性门禁强制审核带贴图 2×2 四视图与 4×2 8 帧动作表。</p>
             </div>
             <div class="visual-box">
               <div class="node-chain">
-                <span class="node-pill hi">blender-director</span>
+                <span class="node-pill hi">mflux + Hunyuan3D</span>
                 <span class="node-arrow">→</span>
-                <span class="node-pill">Mesh + UV</span>
+                <span class="node-pill">Blender 5.3 MCP</span>
                 <span class="node-arrow">→</span>
-                <span class="node-pill">PBR Shader</span>
+                <span class="node-pill">CMU BVH Retarget</span>
                 <span class="node-arrow">→</span>
-                <span class="node-pill">Armature &amp; NLA</span>
-                <span class="node-arrow">→</span>
-                <span class="node-pill hi">GLB + 4-View Gate</span>
+                <span class="node-pill hi">4-View &amp; 8-Frame Gate</span>
               </div>
             </div>
           </article>
 
           <article class="bento-card span-5">
             <div>
-              <div class="bento-tag">02 · PROCEDURAL AUDIO</div>
-              <h3>代码生成音效与 DSP 响度门禁</h3>
-              <p>用确定性 Python DSP 合成交互音效与循环环境音，输出标准音频资产；自动执行零削波（&lt; -0.3 dBFS）与非静音响度检测，拒绝残缺或爆音素材。</p>
+              <div class="bento-tag">02 · AI MULTIMODAL AUDIO &amp; DSP MASTERING</div>
+              <h3>本地 AI 音乐拟音与母带频谱门禁</h3>
+              <p>告别生硬的纯代码波形合成。由本地隔离推理的 <strong>ACE-Step 1.5</strong> 生成精准 BPM 与等功率无缝循环的 <code>.ogg</code> 原声配乐（BGM），<strong>TangoFlux 515M</strong> 生成高拟真物理拟音 <code>.wav</code>（Foley SFX），仅极简 UI 提示音辅以轻量合成；全量通过自动母带归一化、零削波（&lt; -0.3 dBFS）与 640×240 频谱图视觉门禁。</p>
             </div>
             <div class="visual-box">
               <div class="wave-bars" aria-hidden="true">
@@ -488,29 +589,118 @@
                 <span style="height:84%"></span><span style="height:52%"></span><span style="height:32%"></span>
                 <span style="height:48%"></span><span style="height:74%"></span><span style="height:40%"></span>
               </div>
-              <div class="code-chip" style="margin-top:10px"><b>DSP GATE</b> · 44.1kHz · Peak -1.8 dBFS · PASS</div>
+              <div class="code-chip" style="margin-top:10px"><b>AI AUDIO GATE</b> · ACE-Step 1.5 (.ogg) + TangoFlux (.wav) · PASS</div>
             </div>
           </article>
 
           <article class="bento-card span-6">
             <div>
-              <div class="bento-tag">03 · UI &amp; PLAYABLE BUILD</div>
-              <h3>响应式 UI 生成与浏览器在线试玩</h3>
-              <p>新项目从标准化起步模板初始化，内置菜单、HUD、暂停、设置、存档与自动化测试。当前默认优先输出 WebGL 在线可试玩构建（后续可扩展至多引擎与多平台），每次里程碑经无头浏览器实测启动与截图校验。</p>
+              <div class="bento-tag">03 · UI, WEB PLAYTEST &amp; NATIVE BUILDS</div>
+              <h3>声明式 UI、在线试玩与多平台构建</h3>
+              <p>标准化起步模板内置菜单、HUD、暂停、设置与自动化测试。Web 引擎项目输出零解压 ZipFS 沙箱在线试玩并经无头 Chrome 语义/像素 QA；原生引擎项目自动完成多平台编译打包、S3 分片直传下载与实机录屏校验。</p>
             </div>
-            <div class="code-chip"><b>PLAYABLE</b> · Headless Tests → WebGL Export → Chrome QA</div>
+            <div class="code-chip"><b>PLAYABLE</b> · Headless Tests → WebGL QA / Native Package + Video</div>
           </article>
 
           <article class="bento-card span-6">
             <div>
               <div class="bento-tag">04 · PER-GAME GIT &amp; MERGE QUEUE</div>
-              <h3>每款游戏独立 Git 仓库与自动合并队列</h3>
-              <p>产品文档、技术文档、美术资源、音效脚本与项目记忆统一托管在同一仓库。每个任务在隔离 Worktree 执行，通过门禁后自动 Rebase 并合入 <code>main</code>、推送远程，支持跨里程碑持续迭代与标准 Git 交接。</p>
+              <h3>独立 Git 仓库与双模式合并队列</h3>
+              <p>文档、美术资产、音频工程、代码与项目记忆统一托管在同一仓库。轻量 Web 引擎采用隔离 Worktree 并发合入；重型 UE 项目启用持久化热缓存分支（保留 <code>Intermediate/</code> 与共享 DDC）及 Git LFS，过门禁后自动推送 <code>main</code>。</p>
             </div>
             <div class="visual-box git-lane">
-              <div class="git-row"><span>worktree/task-asset</span><span class="ok">✓ PBR &amp; UV PASS</span></div>
-              <div class="git-row"><span>merge-queue → origin/main</span><span class="amber">ff-only pushed</span></div>
+              <div class="git-row"><span>worktree / persistent-cache</span><span class="ok">✓ ASSET &amp; ENGINE PASS</span></div>
+              <div class="git-row"><span>merge-queue + git-lfs → origin/main</span><span class="amber">ff-only pushed</span></div>
             </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="engines" class="block">
+      <div class="wrap">
+        <div class="sec-head">
+          <div class="sec-label">Supported Engines</div>
+          <h2>多引擎适配，以自研 AI Native Engine 破除传统引擎摩擦</h2>
+          <p>控制面与 Agent 内核通过统一 <code>EngineAdapter</code> 插件层解耦引擎差异：核心主推专为 AI 全自动研发设计的 <strong>Smitharness Engine</strong>，同时兼容 <strong>Godot 4</strong> 与 <strong>Unreal Engine 5.9</strong>。</p>
+        </div>
+
+        <article class="engine-spotlight">
+          <div class="se-head">
+            <div>
+              <div class="se-badges">
+                <span class="se-pill-flag">AI-NATIVE ENGINE</span>
+                <span class="se-pill-meta">@smitharness/engine</span>
+                <span class="se-pill-meta">2D · 2.5D · 3D UNIFIED</span>
+                <span class="se-pill-meta">MIT / Apache-2.0</span>
+              </div>
+              <h3>Smitharness Engine · 自研 AI 原生统一游戏引擎</h3>
+              <p class="se-lead">
+                传统游戏引擎面向「人类在桌面 GUI 里点击鼠标」设计，一旦进入 AI 全自动多 Agent 迭代，二进制黑盒、场景冲突、庞大 API 幻觉与黑盒验收就会成为核心瓶颈。Smitharness Engine 围绕「AI 一次通过率最高、零冲突并发、白盒可验证」重新设计：
+              </p>
+            </div>
+          </div>
+
+          <div class="pain-matrix" role="region" aria-label="传统引擎痛点与 Smitharness Engine 解法对比">
+            <div class="pain-header">
+              <span class="col-old">传统 GUI 引擎在 AI 开发中的痛点</span>
+              <span class="col-new">Smitharness Engine（AI Native）解法</span>
+            </div>
+            <div class="pain-row">
+              <div class="pain-old"><span class="mark">×</span><span><strong>二进制黑盒与隐式元数据</strong>：<code>.uasset</code> / <code>.import</code> 等隐藏状态易损坏，LLM 难以稳定直写。</span></div>
+              <div class="pain-new"><span class="mark">✓</span><span><strong>全纯文本细粒度 Schema</strong>：<code>*.scene.json</code> / <code>*.entity.json</code> / <code>*.ui.json</code> + Zod 强校验，零隐藏状态。</span></div>
+            </div>
+            <div class="pain-row">
+              <div class="pain-old"><span class="mark">×</span><span><strong>单场景大文件合并冲突</strong>：多个子 Agent 并行修改同一关卡树极易触发不可解冲突。</span></div>
+              <div class="pain-new"><span class="mark">✓</span><span><strong>实体级纯文本拆分</strong>：天然适配多 Worktree 并行开发，Merge Queue 零二进制冲突自动合入。</span></div>
+            </div>
+            <div class="pain-row">
+              <div class="pain-old"><span class="mark">×</span><span><strong>庞大且漂移的 API 诱发幻觉</strong>：专用脚本语言上下文门槛高，大模型频繁编造过时接口。</span></div>
+              <div class="pain-new"><span class="mark">✓</span><span><strong>极窄协议面 + <code>introspect</code> 自描述清单</strong>：严格 TypeScript 统一 2D/2.5D/3D（Rapier WASM + 封装 Three.js），一次通过率最高。</span></div>
+            </div>
+            <div class="pain-row">
+              <div class="pain-old"><span class="mark">×</span><span><strong>运行态黑盒，QA 只能盲点坐标</strong>：难以确认按钮位置、实体状态与碰撞体穿模问题。</span></div>
+              <div class="pain-new"><span class="mark">✓</span><span><strong>白盒语义协议 + 声明式 DOM UI</strong>：暴露 <code>window.__SMITHARNESS_ENGINE__</code> 快照与 <code>data-ui-id</code>，支持 Node.js 千倍速无头仿真与碰撞体调试叠加。</span></div>
+            </div>
+            <div class="pain-row">
+              <div class="pain-old"><span class="mark">×</span><span><strong>重型 WASM 包体与漫长编译</strong>：轻量 2D/3D 网页游戏动辄数十 MB，首屏加载慢。</span></div>
+              <div class="pain-new"><span class="mark">✓</span><span><strong>Web-First 极致轻量</strong>：起步构建仅 ~1.45 MB ZipFS 秒开，四条标准 CLI（<code>check</code> / <code>test</code> / <code>build</code> / <code>introspect</code>）全开源零许可费。</span></div>
+            </div>
+          </div>
+
+          <div class="se-bar">
+            <div class="se-modes" role="group" aria-label="切换 Smitharness Engine 空间模式">
+              <button type="button" class="se-mode-btn" data-space="2d" aria-pressed="false">2D</button>
+              <button type="button" class="se-mode-btn" data-space="2.5d" aria-pressed="false">2.5D</button>
+              <button type="button" class="se-mode-btn" data-space="3d" aria-pressed="true">3D</button>
+            </div>
+            <div class="se-runtime-info" id="se-runtime-info">
+              <b>space="3d"</b>
+              <span class="sep">·</span>
+              <span>Rapier3D WASM + Perspective PBR</span>
+              <span class="sep">·</span>
+              <span>snapshot(): tick · entities · uiRects · debugMode="colliders"</span>
+            </div>
+          </div>
+        </article>
+
+        <div class="bento">
+          <article class="bento-card span-6">
+            <div>
+              <div class="bento-tag engine-tag-sky">OPEN-SOURCE INDIE · WEBGL 2.0</div>
+              <h3>Godot 4</h3>
+              <p>成熟开源通用独立游戏引擎，擅长中轻量 3D/2D 独立游戏与快速原型。内置标准 <code>godot-3d-starter</code> 起步模板，无缝对接 Blender PBR 骨骼动画、单线程 WebGL 2.0 稳定采样音频（<code>PLAYBACK_TYPE_SAMPLE</code>）与浏览器 ZipFS 沙箱即点即玩。</p>
+            </div>
+            <div class="code-chip"><b>GODOT 4</b> · Headless Check &amp; Tests · WebGL 2.0 ZipFS</div>
+          </article>
+
+          <article class="bento-card span-6">
+            <div>
+              <div class="bento-tag engine-tag-emerald">AAA / AA NATIVE · MULTI-PLATFORM</div>
+              <h3>Unreal Engine 5.9</h3>
+              <p>面向高品质、多平台可安装原生游戏（Win64 / macOS / Linux / Android / iOS，不做 Web）。集成 UE 5.9 官方 <strong>Unreal MCP Server</strong>（<code>ToolsetRegistry</code> + <code>SmitharnessToolset</code>）实时创作、持久化热缓存工作区与 Git LFS、<code>RunUAT BuildCookRun</code> 多端打包及纯 Go SigV4 S3 分片直传与 <code>ffmpeg</code> 实机 QA 视频。</p>
+            </div>
+            <div class="code-chip"><b>UE 5.9</b> · Official MCP · RunUAT Native · S3 Multipart</div>
           </article>
         </div>
       </div>
@@ -530,29 +720,29 @@
             <h3>制作人控制台</h3>
             <p>仅限操作员登录后访问，按「平台全局 ↔ 单游戏工作区」两级视角清晰协作。</p>
             <ul class="arch-list">
-              <li>发起里程碑目标与审批任务图</li>
-              <li>实时追踪 SSE Agent 执行轨迹</li>
-              <li>浏览器在线试玩并提交结构化反馈</li>
+              <li>按项目选择引擎与目标平台，审批任务图</li>
+              <li>实时追踪 SSE Agent 执行轨迹与多模态预览</li>
+              <li>浏览器在线试玩或限时下载原生安装包 &amp; 观看 QA 视频</li>
             </ul>
           </div>
           <div class="arch-card">
             <div class="arch-num">02</div>
             <h3>轻量级控制面服务器</h3>
-            <p>低内存单二进制控制面与关系型存储，统一承担状态机调度与门禁记录。</p>
+            <p>低内存 Go 单二进制控制面与 PostgreSQL，统一承担状态机调度与门禁记录。</p>
             <ul class="arch-list">
-              <li>显式纯函数状态机与任务租约恢复</li>
-              <li>多模态产物存储与 0–100 构建评分卡</li>
-              <li>短时效签名 CSP 沙箱试玩路由</li>
+              <li>显式纯函数状态机与引擎/平台能力匹配路由</li>
+              <li>纯 Go SigV4 S3 分片直传与 0–100 构建评分卡</li>
+              <li>短时效签名 CSP 沙箱试玩与外置包下载票据</li>
             </ul>
           </div>
           <div class="arch-card">
             <div class="arch-num">03</div>
             <h3>算力节点 Smitharness Agent</h3>
-            <p>常驻算力节点，主动心跳领单，统一编排多种协作 Agent CLI 与本地制作工具链。</p>
+            <p>常驻算力节点，主动心跳领单，统一编排多引擎适配层与本地多模态工具链。</p>
             <ul class="arch-list">
-              <li>默认 CLI 规划大脑 + 预留标准 LLM API 接口</li>
-              <li>可扩展接入多种外部 Agent CLI</li>
-              <li>隔离 Worktree 与确定性验证 Harness</li>
+              <li>平等接入 Codex / Qoder CN / Antigravity / Claude Code</li>
+              <li><code>EngineAdapter</code> 统一适配 Smitharness Engine / Godot / UE 5.9</li>
+              <li><code>smitharness-media</code> 本地 AI 3D/音频推理与确定性验证 Harness</li>
             </ul>
           </div>
         </div>
@@ -589,15 +779,15 @@
             </div>
             <div class="visual-box score-rows">
               <div class="score-item">
-                <div class="score-top"><span>ENGINE &amp; HEADLESS TESTS</span><span>25 / 25</span></div>
+                <div class="score-top"><span>ENGINE CHECK &amp; HEADLESS TESTS</span><span>25 / 25</span></div>
                 <div class="score-bar"><div class="score-fill" style="width:100%"></div></div>
               </div>
               <div class="score-item">
-                <div class="score-top"><span>BROWSER WEBGL QA</span><span>25 / 25</span></div>
+                <div class="score-top"><span>SEMANTIC WEBGL / NATIVE QA</span><span>25 / 25</span></div>
                 <div class="score-bar"><div class="score-fill" style="width:100%"></div></div>
               </div>
               <div class="score-item">
-                <div class="score-top"><span>3D PBR &amp; AUDIO DSP GATE</span><span>30 / 30</span></div>
+                <div class="score-top"><span>AI 3D PBR &amp; AUDIO SPECTROGRAM GATE</span><span>30 / 30</span></div>
                 <div class="score-bar"><div class="score-fill" style="width:100%"></div></div>
               </div>
             </div>
@@ -759,6 +949,37 @@
         requestAnimationFrame(draw);
       }
       requestAnimationFrame(draw);
+    })();
+
+    (function () {
+      const infoEl = document.getElementById('se-runtime-info');
+      const btns = Array.from(document.querySelectorAll('.se-mode-btn'));
+      if (!infoEl || !btns.length) return;
+      const specs = {
+        '2d': {
+          space: 'space="2d"',
+          stack: 'Rapier2D WASM + Orthographic (layer, zOrder)',
+          snap: 'snapshot(): tick · entities2D · uiRects · debugMode="colliders"'
+        },
+        '2.5d': {
+          space: 'space="2.5d"',
+          stack: 'Rapier3D WASM + Isometric / Side-Scroller Camera',
+          snap: 'snapshot(): tick · depthPlanes · uiRects · debugMode="bounds"'
+        },
+        '3d': {
+          space: 'space="3d"',
+          stack: 'Rapier3D WASM + Perspective PBR (WebGL2/WebGPU)',
+          snap: 'snapshot(): tick · entities · uiRects · debugMode="colliders"'
+        }
+      };
+      btns.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const mode = btn.getAttribute('data-space') || '3d';
+          const s = specs[mode] || specs['3d'];
+          btns.forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
+          infoEl.innerHTML = `<b>${s.space}</b><span class="sep">·</span><span>${s.stack}</span><span class="sep">·</span><span>${s.snap}</span>`;
+        });
+      });
     })();
   </script>
 </body>
