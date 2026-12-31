@@ -9,6 +9,8 @@ import time
 from pathlib import Path
 from typing import Any, Callable
 
+from smitharness.subagents.base import sanitized_env
+
 
 class UnrealMCPManager:
     """Manages an on-demand UE 5.9 Editor process hosting the official Unreal MCP server (127.0.0.1:<port>/mcp)."""
@@ -37,16 +39,6 @@ class UnrealMCPManager:
                 return True
         except OSError:
             return False
-
-    def client_mcp_config(self) -> dict[str, Any]:
-        return {
-            "mcpServers": {
-                "unreal": {
-                    "type": "http",
-                    "url": self.endpoint_url,
-                }
-            }
-        }
 
     def write_project_mcp_config(self, workspace_dir: Path) -> Path:
         """Write temporary project-local .mcp.json so all MCP-aware CLIs discover the live UE 5.9 MCP server."""
@@ -78,10 +70,11 @@ class UnrealMCPManager:
         if not exe.exists() or not uproject_path.exists():
             return False
 
-        env = dict(os.environ)
+        extra_env: dict[str, str] = {}
         if self.ddc_dir is not None:
             self.ddc_dir.mkdir(parents=True, exist_ok=True)
-            env["UE-LocalDataCachePath"] = str(self.ddc_dir)
+            extra_env["UE-LocalDataCachePath"] = str(self.ddc_dir)
+        env = sanitized_env(extra_env)
 
         cmd = [
             str(exe),

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import os
+import shlex
 import shutil
 import subprocess
 import threading
@@ -31,11 +33,21 @@ class MergeResult:
     changed_files: list[str]
 
 
+def git_ssh_env(ssh_key: str = "") -> dict[str, str]:
+    env = dict(os.environ)
+    if ssh_key:
+        kp = Path(os.path.expanduser(ssh_key))
+        if kp.exists():
+            env["GIT_SSH_COMMAND"] = f"ssh -i {shlex.quote(str(kp))} -o IdentitiesOnly=yes"
+    return env
+
+
 class MergeQueue:
     """Serializes workspace checkout (isolated worktree or persistent branch), rebase, FF-merge, and remote push per project."""
 
-    def __init__(self, worktrees_root: Path) -> None:
+    def __init__(self, worktrees_root: Path, ssh_key: str = "") -> None:
         self.worktrees_root = worktrees_root
+        self.ssh_key = ssh_key
         self._locks_guard = threading.Lock()
         self._locks: dict[str, threading.Lock] = {}
 
@@ -45,18 +57,24 @@ class MergeQueue:
                 self._locks[slug] = threading.Lock()
             return self._locks[slug]
 
-    @staticmethod
-    def _git(cwd: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
-        return subprocess.run(["git", *args], cwd=str(cwd), capture_output=True, text=True, check=check)
+    def _git(self, cwd: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            ["git", *args],
+            cwd=str(cwd),
+            capture_output=True,
+            text=True,
+            check=check,
+            env=git_ssh_env(self.ssh_key),
+        )
 
-    @classmethod
-    def _clean_persistent_preserve_caches(cls, repo_dir: Path, default_branch: str) -> None:
-        cls._git(repo_dir, "checkout", default_branch, check=False)
-        cls._git(repo_dir, "reset", "--hard", default_branch, check=False)
+    def _clean_persistent_preserve_caches(self, repo_dir: Path, default_branch: str) -> None:
+        self._git(repo_dir, "reset", "--hard", "HEAD", check=False)
+        self._git(repo_dir, "checkout", "-f", default_branch, check=False)
+        self._git(repo_dir, "reset", "--hard", default_branch, check=False)
         clean_args = ["clean", "-fd"]
         for pat in PERSISTENT_CACHE_EXCLUDES:
             clean_args.extend(["-e", pat])
-        cls._git(repo_dir, *clean_args, check=False)
+        self._git(repo_dir, *clean_args, check=False)
 
     def create_worktree(self, repo_dir: Path, slug: str, run_id: str, default_branch: str = "main") -> tuple[Path, str]:
         with self._lock_for(slug):
@@ -112,7 +130,7 @@ class MergeQueue:
         default_branch: str = "main",
         mode: WorkspaceMode = "worktree",
     ) -> MergeResult:
-        """Commit workspace changes, rebase onto latest main, merge cleanly, and push to remote."""
+        """Commit workspace changes, fetch/rebase onto latest main, merge cleanly, and push to remote."""
         with self._lock_for(slug):
             base_sha = self._git(repo_dir, "rev-parse", default_branch).stdout.strip()
             self._git(wt_dir, "add", "-A")
@@ -134,22 +152,33 @@ class MergeQueue:
             diff_out = self._git(wt_dir, "diff", "--name-only", f"{base_sha}..{commit_sha}").stdout
             changed_files = [ln.strip() for ln in diff_out.splitlines() if ln.strip()]
 
-            # Rebase onto latest main inside workspace so merge is clean & linear
-            rebase = self._git(wt_dir, "rebase", default_branch, check=False)
+            remotes = self._git(repo_dir, "remote").stdout.split()
+            rebase_target = default_branch
+            if "origin" in remotes:
+                fetch = self._git(repo_dir, "fetch", "origin", default_branch, check=False)
+                if fetch.returncode == 0:
+                    has_remote_ref = self._git(repo_dir, "rev-parse", "--verify", f"origin/{default_branch}", check=False)
+                    if has_remote_ref.returncode == 0:
+                        rebase_target = f"origin/{default_branch}"
+
+            # Rebase onto latest main (or origin/main) inside workspace so merge is linear
+            rebase = self._git(wt_dir, "rebase", rebase_target, check=False)
             if rebase.returncode != 0:
                 self._git(wt_dir, "rebase", "--abort", check=False)
-                raise RuntimeError(f"Merge queue rebase conflict on {default_branch}: {rebase.stderr.strip()}")
+                raise RuntimeError(f"Merge queue rebase conflict on {rebase_target}: {rebase.stderr.strip()}")
 
             rebased_sha = self._git(wt_dir, "rev-parse", "HEAD").stdout.strip()
             self._git(repo_dir, "checkout", default_branch)
+            prev_main_sha = self._git(repo_dir, "rev-parse", default_branch).stdout.strip()
             self._git(repo_dir, "merge", "--ff-only", rebased_sha)
             merged_sha = self._git(repo_dir, "rev-parse", default_branch).stdout.strip()
 
             pushed = False
-            remotes = self._git(repo_dir, "remote").stdout.split()
             if "origin" in remotes:
                 push = self._git(repo_dir, "push", "origin", default_branch, check=False)
                 if push.returncode != 0:
+                    # Roll local main back so it never diverges permanently from origin/main
+                    self._git(repo_dir, "reset", "--hard", prev_main_sha, check=False)
                     raise RuntimeError(f"git push origin {default_branch} failed: {push.stderr.strip()}")
                 pushed = True
 

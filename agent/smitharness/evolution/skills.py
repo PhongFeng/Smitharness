@@ -2,39 +2,39 @@ from __future__ import annotations
 
 import json
 import shutil
-from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 
-@dataclass
-class SkillVersion:
-    name: str
-    version: int
-    path: Path
-
-
 class SkillManager:
-    """Manages versioned SKILL.md files with safe promotion and 1-click rollback."""
+    """Manages versioned SKILL.md files with idempotent promotion and 1-click rollback."""
 
     def __init__(self, builtin_skills_dir: Path, knowledge_dir: Path) -> None:
         self.builtin_skills_dir = builtin_skills_dir
         self.knowledge_dir = knowledge_dir
-        self.versions_dir = knowledge_dir / "skill_versions"
-        self.versions_dir.mkdir(parents=True, exist_ok=True)
+
+    @staticmethod
+    def _read_meta(skill_dir: Path) -> dict[str, Any]:
+        meta_file = skill_dir / "meta.json"
+        if not meta_file.exists():
+            return {}
+        try:
+            parsed = json.loads(meta_file.read_text(encoding="utf-8"))
+            return parsed if isinstance(parsed, dict) else {}
+        except Exception:
+            return {}
 
     def current_text(self, skill_name: str, repo_dir: Path | None = None) -> tuple[int, str]:
         if repo_dir is not None:
-            override = repo_dir / ".smitharness" / "skills" / skill_name / "SKILL.md"
-            meta = repo_dir / ".smitharness" / "skills" / skill_name / "meta.json"
+            skill_dir = repo_dir / ".smitharness" / "skills" / skill_name
+            override = skill_dir / "SKILL.md"
             if override.exists():
-                ver = 1
-                if meta.exists():
-                    try:
-                        ver = int(json.loads(meta.read_text(encoding="utf-8")).get("version", 1))
-                    except Exception:
-                        ver = 1
+                meta = self._read_meta(skill_dir)
+                try:
+                    ver = int(meta.get("version", 1))
+                except Exception:
+                    ver = 1
                 return ver, override.read_text(encoding="utf-8", errors="replace")
         builtin = self.builtin_skills_dir / skill_name / "SKILL.md"
         if builtin.exists():
@@ -49,17 +49,26 @@ class SkillManager:
         appended_guidance: str,
         proposal_id: str,
     ) -> Path:
-        """Apply an approved skill optimization to .smitharness/skills/<skill>/SKILL.md with history backup."""
-        cur_ver, cur_text = self.current_text(skill_name, repo_dir)
+        """Idempotently apply an approved skill optimization to .smitharness/skills/<skill>/SKILL.md with history backup."""
         skill_dir = repo_dir / ".smitharness" / "skills" / skill_name
+        target = skill_dir / "SKILL.md"
+        meta = self._read_meta(skill_dir)
+        applied_ids = [str(x) for x in (meta.get("applied_proposal_ids") or [])]
+        rolled_back_ids = [str(x) for x in (meta.get("rolled_back_proposal_ids") or [])]
+        if proposal_id and proposal_id in applied_ids and target.exists():
+            return target
+
+        cur_ver, cur_text = self.current_text(skill_name, repo_dir)
         history_dir = skill_dir / "history"
         history_dir.mkdir(parents=True, exist_ok=True)
-        if cur_text:
-            (history_dir / f"v{cur_ver}.md").write_text(cur_text, encoding="utf-8")
+        backup = history_dir / f"v{cur_ver}.md"
+        if cur_text and not backup.exists():
+            backup.write_text(cur_text, encoding="utf-8")
 
         updated = cur_text.rstrip() + f"\n\n## Evolved Guidance (v{new_version} · {proposal_id})\n{appended_guidance.strip()}\n"
-        target = skill_dir / "SKILL.md"
         target.write_text(updated, encoding="utf-8")
+        if proposal_id and proposal_id not in applied_ids:
+            applied_ids.append(proposal_id)
         (skill_dir / "meta.json").write_text(
             json.dumps(
                 {
@@ -67,6 +76,8 @@ class SkillManager:
                     "version": new_version,
                     "previous_version": cur_ver,
                     "proposal_id": proposal_id,
+                    "applied_proposal_ids": applied_ids,
+                    "rolled_back_proposal_ids": rolled_back_ids,
                     "updated_at": datetime.now(timezone.utc).isoformat(),
                 },
                 indent=2,
@@ -75,27 +86,47 @@ class SkillManager:
         )
         return target
 
-    def rollback_project_skill(self, repo_dir: Path, skill_name: str, target_version: int) -> bool:
+    def rollback_project_skill(
+        self,
+        repo_dir: Path,
+        skill_name: str,
+        target_version: int,
+        proposal_id: str = "",
+    ) -> bool:
         skill_dir = repo_dir / ".smitharness" / "skills" / skill_name
-        backup = skill_dir / "history" / f"v{target_version}.md"
-        if backup.exists():
-            shutil.copy2(backup, skill_dir / "SKILL.md")
+        meta = self._read_meta(skill_dir)
+        applied_ids = [str(x) for x in (meta.get("applied_proposal_ids") or [])]
+        rolled_back_ids = [str(x) for x in (meta.get("rolled_back_proposal_ids") or [])]
+        if proposal_id and proposal_id in rolled_back_ids:
+            return False
+
+        def _save_meta() -> None:
+            if proposal_id and proposal_id not in rolled_back_ids:
+                rolled_back_ids.append(proposal_id)
             (skill_dir / "meta.json").write_text(
                 json.dumps(
                     {
                         "skill_name": skill_name,
                         "version": target_version,
+                        "applied_proposal_ids": applied_ids,
+                        "rolled_back_proposal_ids": rolled_back_ids,
                         "rolled_back_at": datetime.now(timezone.utc).isoformat(),
                     },
                     indent=2,
                 ),
                 encoding="utf-8",
             )
+
+        backup = skill_dir / "history" / f"v{target_version}.md"
+        if backup.exists():
+            shutil.copy2(backup, skill_dir / "SKILL.md")
+            _save_meta()
             return True
         if target_version <= 1:
             builtin = self.builtin_skills_dir / skill_name / "SKILL.md"
             if builtin.exists() and (skill_dir / "SKILL.md").exists():
                 shutil.copy2(builtin, skill_dir / "SKILL.md")
+                _save_meta()
                 return True
         return False
 

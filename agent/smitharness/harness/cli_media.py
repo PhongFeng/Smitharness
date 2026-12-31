@@ -102,7 +102,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.cmd == "audio-music":
-        out = Path(args.out)
+        out = Path(args.out).resolve()
         preview = Path(args.preview) if args.preview else (out.parent.parent / "previews" / f"{out.stem}.png")
         res = generate_music(
             cfg,
@@ -120,7 +120,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0 if res.get("passed") else 1
 
     if args.cmd == "audio-sfx":
-        out = Path(args.out)
+        out = Path(args.out).resolve()
         preview = Path(args.preview) if args.preview else (out.parent.parent / "previews" / f"{out.stem}.png")
         res = generate_sfx(
             cfg,
@@ -163,7 +163,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0 if res.get("passed") else 1
 
     if args.cmd == "mesh-optimize":
-        out = Path(args.out)
+        out = Path(args.out).resolve()
         preview = Path(args.preview) if args.preview else (out.parent.parent / "previews" / f"{out.stem}.png")
         res = optimize_mesh_blender(
             cfg.tools.blender,
@@ -193,7 +193,11 @@ def main(argv: list[str] | None = None) -> int:
             # Allow passing clip ID from motion_library/index.json
             matches = [c for c in search_motion_library(lib_dir) if c.get("id") == args.bvh]
             if not matches:
-                raise RuntimeError(f"BVH file or motion_library clip ID not found: {args.bvh}")
+                print(
+                    json.dumps({"passed": False, "error": f"BVH file or motion_library clip ID not found: {args.bvh}"}),
+                    flush=True,
+                )
+                return 1
             clip = matches[0]
             bvh_arg = lib_dir / clip["file"]
             if start_f is None and clip.get("start_frame") is not None:

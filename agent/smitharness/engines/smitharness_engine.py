@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -8,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 
 from smitharness.engines.base import EngineCapability, EngineExportResult, EngineVerifyResult, WorkspaceMode
 from smitharness.harness.web_qa import WebQAResult, verify_web_build
+from smitharness.subagents.base import sanitized_env
 
 if TYPE_CHECKING:
     from smitharness.config import AgentConfig
@@ -34,9 +36,42 @@ class SmitharnessEngineAdapter:
 
     @staticmethod
     def _resolve_node(cfg: "AgentConfig") -> str:
-        if cfg.tools.node and Path(cfg.tools.node).exists():
-            return cfg.tools.node
+        if cfg.tools.node:
+            expanded = os.path.expanduser(cfg.tools.node)
+            if Path(expanded).exists():
+                return expanded
+            found = shutil.which(expanded)
+            if found:
+                return found
         return shutil.which("node") or ""
+
+    @staticmethod
+    def _ensure_game_node_modules(cfg: "AgentConfig", repo_dir: Path) -> None:
+        """Link @smitharness/engine and core toolchain deps into isolated game worktrees when node_modules is absent."""
+        game_dir = repo_dir / "game"
+        engine_dir = cfg.engine_dir
+        if not game_dir.exists() or not engine_dir.exists():
+            return
+        nm = game_dir / "node_modules"
+        nm.mkdir(parents=True, exist_ok=True)
+        scoped = nm / "@smitharness"
+        scoped.mkdir(parents=True, exist_ok=True)
+        pkg_link = scoped / "engine"
+        if not pkg_link.exists() and not pkg_link.is_symlink():
+            try:
+                pkg_link.symlink_to(engine_dir.resolve(), target_is_directory=True)
+            except OSError:
+                pass
+        engine_nm = engine_dir / "node_modules"
+        if engine_nm.exists():
+            for name in ("typescript", "vite", "vitest", ".bin"):
+                src = engine_nm / name
+                dst = nm / name
+                if src.exists() and not dst.exists() and not dst.is_symlink():
+                    try:
+                        dst.symlink_to(src.resolve(), target_is_directory=src.is_dir())
+                    except OSError:
+                        pass
 
     @staticmethod
     def _resolve_cli(cfg: "AgentConfig") -> tuple[list[str], str]:
@@ -61,7 +96,7 @@ class SmitharnessEngineAdapter:
         if not cmd:
             return EngineCapability(available=False)
         try:
-            res = subprocess.run([*cmd, "introspect"], capture_output=True, text=True, timeout=15)
+            res = subprocess.run([*cmd, "introspect"], capture_output=True, text=True, timeout=15, env=sanitized_env())
             if res.returncode == 0:
                 data = json.loads(res.stdout)
                 return EngineCapability(
@@ -109,7 +144,7 @@ class SmitharnessEngineAdapter:
         introspect_snippet = ""
         if cmd:
             try:
-                res = subprocess.run([*cmd, "introspect"], capture_output=True, text=True, timeout=10)
+                res = subprocess.run([*cmd, "introspect"], capture_output=True, text=True, timeout=10, env=sanitized_env())
                 if res.returncode == 0 and res.stdout.strip():
                     introspect_snippet = f"\n- Engine Introspect Manifest:\n```json\n{res.stdout.strip()[:2800]}\n```"
             except Exception:
@@ -153,10 +188,12 @@ class SmitharnessEngineAdapter:
                 engine=self.engine_id,
                 errors=["smitharness-engine CLI not found (run `pnpm build` in engine/)"],
             )
+        self._ensure_game_node_modules(cfg, repo_dir)
+        env = sanitized_env()
         errors: list[str] = []
 
         # 1. Static schema, asset linker & TypeScript typecheck
-        chk = subprocess.run([*cmd, "check", "--repo", str(repo_dir)], capture_output=True, text=True, timeout=timeout_sec)
+        chk = subprocess.run([*cmd, "check", "--repo", str(repo_dir)], capture_output=True, text=True, timeout=timeout_sec, env=env)
         chk_data = self._parse_json_output(chk.stdout)
         import_ok = chk.returncode == 0 and bool(chk_data.get("passed", False))
         for issue in chk_data.get("issues") or []:
@@ -165,7 +202,7 @@ class SmitharnessEngineAdapter:
             errors.append(f"smitharness-engine check exited {chk.returncode}: {chk.stderr.strip()[:400]}")
 
         # 2. Headless deterministic simulation tests
-        tst = subprocess.run([*cmd, "test", "--repo", str(repo_dir)], capture_output=True, text=True, timeout=timeout_sec)
+        tst = subprocess.run([*cmd, "test", "--repo", str(repo_dir)], capture_output=True, text=True, timeout=timeout_sec, env=env)
         tst_data = self._parse_json_output(tst.stdout)
         tests_ok = tst.returncode == 0 and bool(tst_data.get("passed", False))
         for err in tst_data.get("errors") or []:
@@ -197,11 +234,13 @@ class SmitharnessEngineAdapter:
                 engine=self.engine_id,
                 errors=["smitharness-engine CLI not found"],
             )
+        self._ensure_game_node_modules(cfg, repo_dir)
         bld = subprocess.run(
             [*cmd, "build", "--repo", str(repo_dir), "--out", str(out_dir)],
             capture_output=True,
             text=True,
             timeout=timeout_sec,
+            env=sanitized_env(),
         )
         data = self._parse_json_output(bld.stdout)
         errors = [str(e) for e in (data.get("errors") or [])]

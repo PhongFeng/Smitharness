@@ -934,4 +934,70 @@ def test_blender_mcp_manager_on_demand_lifecycle_and_execute_hook(tmp_path: Path
     assert res_art["status"] == "succeeded"
     assert calls[0] == "start:19876" and "stop" in calls
     assert os.environ.get("BLENDER_MCP_PORT") is None  # cleaned up after execute
+    assert not (agent_cfg.projects_dir / "bmcp-demo" / ".mcp.json").exists()
+
+
+def test_streaming_cli_watchdog_kills_hanging_process(tmp_path: Path) -> None:
+    import sys
+    import time
+    from smitharness.subagents.base import run_streaming_cli
+
+    events: list[tuple[str, str]] = []
+    t0 = time.monotonic()
+    rc = run_streaming_cli(
+        [sys.executable, "-c", "import time; time.sleep(30)"],
+        cwd=tmp_path,
+        stdin_text="",
+        timeout_sec=1,
+        parse_stdout_line=lambda _ln: None,
+        emit=lambda k, m: events.append((k, m)),
+    )
+    elapsed = time.monotonic() - t0
+    assert rc == 124
+    assert elapsed < 8.0
+    assert any(k == "error" and "timed out" in m for k, m in events)
+
+
+def test_skill_manager_idempotent_proposals_and_merge_queue_push_rollback(tmp_path: Path) -> None:
+    from smitharness.gitops.merge_queue import MergeQueue
+
+    # 1. Idempotent proposal apply + rollback by proposal_id
+    repo_root = Path(__file__).resolve().parents[2]
+    mgr = SkillManager(repo_root / "skills", tmp_path / "knowledge")
+    game_repo = tmp_path / "skill_game"
+    game_repo.mkdir()
+    mgr.apply_project_skill_update(game_repo, "blender-pbr-asset", 2, "- Rule A", "prop_1")
+    mgr.apply_project_skill_update(game_repo, "blender-pbr-asset", 2, "- Rule A", "prop_1")
+    _, txt = mgr.current_text("blender-pbr-asset", game_repo)
+    assert txt.count("- Rule A") == 1
+    assert mgr.rollback_project_skill(game_repo, "blender-pbr-asset", 1, proposal_id="prop_1") is True
+    assert mgr.rollback_project_skill(game_repo, "blender-pbr-asset", 1, proposal_id="prop_1") is False
+
+    # 2. MergeQueue rolls back local branch when push to origin fails
+    bad_remote = tmp_path / "missing-remote.git"
+    repo = tmp_path / "push_fail_repo"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-b", "main"], cwd=str(repo), check=True, capture_output=True)
+    subprocess.run(["git", "config", "user.name", "Test"], cwd=str(repo), check=True)
+    subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=str(repo), check=True)
+    (repo / "README.md").write_text("v1\n", encoding="utf-8")
+    subprocess.run(["git", "add", "-A"], cwd=str(repo), check=True)
+    subprocess.run(["git", "commit", "-m", "init"], cwd=str(repo), check=True, capture_output=True)
+    subprocess.run(["git", "remote", "add", "origin", str(bad_remote)], cwd=str(repo), check=True)
+    orig_sha = subprocess.run(["git", "rev-parse", "HEAD"], cwd=str(repo), capture_output=True, text=True, check=True).stdout.strip()
+
+    mq = MergeQueue(tmp_path / "wt")
+    wt, _ = mq.prepare_workspace(repo, "push-fail", "run_pf", default_branch="main", mode="worktree")
+    (wt / "new.txt").write_text("hello\n", encoding="utf-8")
+    failed = False
+    try:
+        mq.commit_and_merge(repo, wt, "push-fail", "run_pf", "feat: new", default_branch="main", mode="worktree")
+    except RuntimeError:
+        failed = True
+    finally:
+        mq.cleanup_worktree(repo, wt, "push-fail", "run_pf", default_branch="main", mode="worktree")
+    assert failed is True
+    after_sha = subprocess.run(["git", "rev-parse", "HEAD"], cwd=str(repo), capture_output=True, text=True, check=True).stdout.strip()
+    assert after_sha == orig_sha
+
 

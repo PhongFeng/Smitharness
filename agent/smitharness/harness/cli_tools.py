@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -12,6 +13,18 @@ from .audio_dsp import verify_audio_directory
 from .blender_pbr import render_glb_animation_sheets, render_glb_turntable, verify_art_directory, verify_glb_file
 from .godot_3d import export_godot_web, verify_godot_project
 from .web_qa import verify_web_build
+
+
+def _load_default_cfg(explicit: str = "") -> AgentConfig:
+    if explicit:
+        return AgentConfig.load(explicit)
+    env_cfg = os.environ.get("SMITHARNESS_CONFIG", "").strip()
+    if env_cfg and Path(os.path.expanduser(env_cfg)).exists():
+        return AgentConfig.load(Path(os.path.expanduser(env_cfg)))
+    default_cfg = Path.home() / ".smitharness" / "config.yaml"
+    if default_cfg.exists():
+        return AgentConfig.load(default_cfg)
+    return AgentConfig()
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -34,15 +47,15 @@ def main(argv: list[str] | None = None) -> int:
     p_ev = sub.add_parser("engine-verify", help="Verify project checks & headless tests for detected or specified engine")
     p_ev.add_argument("--repo", default=".")
     p_ev.add_argument("--engine", default="auto", choices=["auto", "godot", "smitharness", "unreal"])
-    p_ev.add_argument("--godot", default="/Applications/Godot.app/Contents/MacOS/Godot")
+    p_ev.add_argument("--godot", default="")
     p_ev.add_argument("--config", default="")
 
     p_eq = sub.add_parser("engine-qa", help="Export build and run automated runtime QA for detected or specified engine")
     p_eq.add_argument("--repo", default=".")
     p_eq.add_argument("--out", default=".smitharness-verify")
     p_eq.add_argument("--engine", default="auto", choices=["auto", "godot", "smitharness", "unreal"])
-    p_eq.add_argument("--godot", default="/Applications/Godot.app/Contents/MacOS/Godot")
-    p_eq.add_argument("--chrome", default="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
+    p_eq.add_argument("--godot", default="")
+    p_eq.add_argument("--chrome", default="")
     p_eq.add_argument("--config", default="")
 
     p_w = sub.add_parser("web-qa", help="Export Web build and verify WebGL boot in Chrome (Godot/auto)")
@@ -84,7 +97,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0 if res.passed else 1
 
     if args.cmd in ("engine-verify", "engine-qa"):
-        cfg = AgentConfig.load(args.config) if getattr(args, "config", "") else AgentConfig()
+        cfg = _load_default_cfg(getattr(args, "config", ""))
         if getattr(args, "godot", ""):
             cfg.tools.godot = args.godot
         if getattr(args, "chrome", ""):

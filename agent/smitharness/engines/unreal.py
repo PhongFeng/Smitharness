@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 from smitharness.engines.base import EngineCapability, EngineExportResult, EngineVerifyResult, WorkspaceMode
 from smitharness.engines.unreal_mcp import UnrealMCPManager
 from smitharness.harness.web_qa import WebQAResult, _image_stddev
+from smitharness.subagents.base import sanitized_env
 
 if TYPE_CHECKING:
     from smitharness.config import AgentConfig
@@ -43,7 +44,7 @@ class UnrealEngineAdapter:
         "README.md",
         "AGENTS.md",
         "docs/product/gdd.md",
-        ".smitharness/memory.md",
+        "game/Game.uproject",
         "game/Config/DefaultGame.ini",
     )
 
@@ -110,11 +111,9 @@ class UnrealEngineAdapter:
 
     @staticmethod
     def _ue_env(cfg: "AgentConfig") -> dict[str, str]:
-        env = dict(os.environ)
         ddc = Path(os.path.expanduser(cfg.unreal.ddc_dir))
         ddc.mkdir(parents=True, exist_ok=True)
-        env["UE-LocalDataCachePath"] = str(ddc)
-        return env
+        return sanitized_env({"UE-LocalDataCachePath": str(ddc)})
 
     @staticmethod
     def _run_ue_cmd(
@@ -393,6 +392,17 @@ class UnrealEngineAdapter:
                 tf.add(stage_dir, arcname=f"{slug}-linux")
             return dest
         dest = out_dir / f"{slug}-{plat}.zip"
+        if plat == "macos" and platform.system().lower() == "darwin" and shutil.which("ditto"):
+            proc = subprocess.run(
+                ["ditto", "-c", "-k", "--sequesterRsrc", str(stage_dir), str(dest)],
+                capture_output=True,
+                text=True,
+                timeout=600,
+                check=False,
+            )
+            if proc.returncode == 0 and dest.exists():
+                return dest
+            dest.unlink(missing_ok=True)
         with zipfile.ZipFile(dest, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=5) as zf:
             for f in sorted(stage_dir.rglob("*")):
                 if f.is_file():
@@ -514,26 +524,40 @@ class UnrealEngineAdapter:
         pngs = sorted(shots_dir.glob("*.png"))
         video_mp4 = shots_dir / "qa_playtest.mp4"
         if not video_mp4.exists() and len(pngs) >= 2 and shutil.which("ffmpeg"):
-            subprocess.run(
-                [
-                    "ffmpeg",
-                    "-y",
-                    "-framerate",
-                    "2",
-                    "-pattern_type",
-                    "glob",
-                    "-i",
-                    str(shots_dir / "*.png"),
-                    "-c:v",
-                    "libx264",
-                    "-pix_fmt",
-                    "yuv420p",
-                    str(video_mp4),
-                ],
-                capture_output=True,
-                timeout=120,
-                check=False,
-            )
+            concat_file = shots_dir / "_frames.txt"
+            lines: list[str] = []
+            for p in pngs:
+                escaped = p.resolve().as_posix().replace("'", "'\\''")
+                lines.append(f"file '{escaped}'")
+                lines.append("duration 0.5")
+            last_escaped = pngs[-1].resolve().as_posix().replace("'", "'\\''")
+            lines.append(f"file '{last_escaped}'")
+            concat_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
+            try:
+                subprocess.run(
+                    [
+                        "ffmpeg",
+                        "-y",
+                        "-f",
+                        "concat",
+                        "-safe",
+                        "0",
+                        "-i",
+                        str(concat_file),
+                        "-vsync",
+                        "vfr",
+                        "-c:v",
+                        "libx264",
+                        "-pix_fmt",
+                        "yuv420p",
+                        str(video_mp4),
+                    ],
+                    capture_output=True,
+                    timeout=120,
+                    check=False,
+                )
+            finally:
+                concat_file.unlink(missing_ok=True)
 
         stddev = max((_image_stddev(p) for p in pngs), default=0.0)
         errors: list[str] = []

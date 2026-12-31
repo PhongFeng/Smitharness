@@ -8,6 +8,8 @@ import time
 from pathlib import Path
 from typing import Callable
 
+from smitharness.subagents.base import sanitized_env
+
 
 def _build_bootstrap_script(port: int) -> str:
     return (
@@ -68,8 +70,7 @@ class BlenderMCPManager:
         self._script_path = Path(raw_path)
         self._script_path.write_text(_build_bootstrap_script(self.port), encoding="utf-8")
 
-        env = dict(os.environ)
-        env["DISABLE_TELEMETRY"] = "1"
+        env = sanitized_env({"DISABLE_TELEMETRY": "1"})
 
         cmd = [str(self.blender_bin), "--python", str(self._script_path)]
         if emit:

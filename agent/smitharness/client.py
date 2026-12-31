@@ -78,10 +78,11 @@ class ControlPlaneClient:
 
     def __init__(self, server_url: str, token: str, server_interface: str = "") -> None:
         self.base_url = server_url.rstrip("/")
+        self._server_interface = server_interface.strip()
         headers = {"Authorization": f"Bearer {token}"}
-        transport = BoundInterfaceTransport(interface_name=server_interface) if server_interface else None
+        transport = BoundInterfaceTransport(interface_name=self._server_interface) if self._server_interface else None
         # When server_interface is explicitly set, ignore proxy env vars just like Go's --noproxy path.
-        trust_env = not bool(server_interface)
+        trust_env = not bool(self._server_interface)
         self._client = httpx.Client(
             base_url=self.base_url,
             headers=headers,
@@ -125,11 +126,9 @@ class ControlPlaneClient:
         kind: str,
         file_path: Path,
         media_type: str = "application/octet-stream",
-        *,
-        prefer_external: bool = False,
     ) -> dict[str, Any]:
         size_bytes = file_path.stat().st_size
-        if prefer_external or size_bytes > (100 << 20):
+        if size_bytes > (100 << 20):
             return self.upload_large_artifact(run_id, project_id, kind, file_path, media_type=media_type)
         data = file_path.read_bytes()
         sha = hashlib.sha256(data).hexdigest()
@@ -156,6 +155,14 @@ class ControlPlaneClient:
             for chunk in iter(lambda: f.read(1 << 20), b""):
                 h.update(chunk)
         return h.hexdigest()
+
+    def _make_direct_upload_client(self) -> httpx.Client:
+        transport = BoundInterfaceTransport(interface_name=self._server_interface) if self._server_interface else None
+        return httpx.Client(
+            timeout=httpx.Timeout(30.0, read=120.0, write=300.0),
+            transport=transport,
+            trust_env=not bool(self._server_interface),
+        )
 
     def upload_large_artifact(
         self,
@@ -189,33 +196,60 @@ class ControlPlaneClient:
         token = plan["artifact_token"]
         mode = plan.get("mode", "single")
 
-        def _put_with_retry(url: str, data: bytes) -> str:
+        def _put_bytes_with_retry(direct: httpx.Client, url: str, data: bytes) -> str:
             last_exc: Exception | None = None
             for attempt in range(3):
                 try:
-                    with httpx.Client(timeout=httpx.Timeout(30.0, read=120.0, write=300.0)) as direct:
-                        r = direct.put(url, content=data)
-                        r.raise_for_status()
-                        return r.headers.get("ETag", "").strip()
+                    r = direct.put(url, content=data, headers={"Content-Length": str(len(data))})
+                    r.raise_for_status()
+                    return r.headers.get("ETag", "").strip()
                 except Exception as exc:
                     last_exc = exc
                     time.sleep(1.5 * (2**attempt))
             raise RuntimeError(f"Direct object storage PUT failed after 3 retries: {last_exc}")
 
+        def _put_file_with_retry(direct: httpx.Client, url: str, path: Path, total_size: int) -> str:
+            last_exc: Exception | None = None
+            for attempt in range(3):
+                try:
+                    def _iter_file() -> Any:
+                        with path.open("rb") as fh:
+                            for blk in iter(lambda: fh.read(1 << 20), b""):
+                                yield blk
+
+                    r = direct.put(url, content=_iter_file(), headers={"Content-Length": str(total_size)})
+                    r.raise_for_status()
+                    return r.headers.get("ETag", "").strip()
+                except Exception as exc:
+                    last_exc = exc
+                    time.sleep(1.5 * (2**attempt))
+            raise RuntimeError(f"Direct object storage single PUT failed after 3 retries: {last_exc}")
+
         try:
             parts_out: list[dict[str, Any]] = []
-            if mode == "single":
-                _put_with_retry(plan["put_url"], file_path.read_bytes())
-            else:
-                chunk_size = int(plan.get("part_size_bytes") or part_size_bytes)
-                part_urls = plan.get("part_urls") or []
-                with file_path.open("rb") as f:
-                    for item in part_urls:
-                        chunk = f.read(chunk_size)
-                        if not chunk:
-                            break
-                        etag = _put_with_retry(item["put_url"], chunk)
-                        parts_out.append({"part_number": int(item["part_number"]), "etag": etag})
+            with self._make_direct_upload_client() as direct:
+                if mode == "single":
+                    _put_file_with_retry(direct, plan["put_url"], file_path, size_bytes)
+                else:
+                    chunk_size = int(plan.get("part_size_bytes") or part_size_bytes)
+                    part_urls = plan.get("part_urls") or []
+                    uploaded_bytes = 0
+                    with file_path.open("rb") as f:
+                        for item in part_urls:
+                            chunk = f.read(chunk_size)
+                            if not chunk:
+                                break
+                            etag = _put_bytes_with_retry(direct, item["put_url"], chunk)
+                            if not etag:
+                                raise RuntimeError(f"Object storage returned empty ETag for part {item['part_number']}")
+                            uploaded_bytes += len(chunk)
+                            parts_out.append({"part_number": int(item["part_number"]), "etag": etag})
+                        if f.read(1):
+                            raise RuntimeError(f"Artifact file {file_path.name} grew during multipart upload")
+                    if len(parts_out) != len(part_urls) or uploaded_bytes != size_bytes:
+                        raise RuntimeError(
+                            f"Multipart upload incomplete ({uploaded_bytes}/{size_bytes} bytes, {len(parts_out)}/{len(part_urls)} parts)"
+                        )
 
             commit_resp = self._client.post(
                 f"/api/v1/node/runs/{run_id}/artifacts/commit",
@@ -225,7 +259,7 @@ class ControlPlaneClient:
                     "sha256": sha,
                     "size_bytes": size_bytes,
                 },
-                timeout=60.0,
+                timeout=180.0,
             )
             commit_resp.raise_for_status()
             return commit_resp.json()

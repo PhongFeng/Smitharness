@@ -11,6 +11,8 @@ import time
 from pathlib import Path
 from typing import Any
 
+import httpx
+
 from smitharness import __version__
 from smitharness.client import ControlPlaneClient
 from smitharness.config import AgentConfig
@@ -29,6 +31,7 @@ from smitharness.kernel.brain import build_brain
 from smitharness.kernel.context import assemble_task_prompt, read_repo_context
 from smitharness.kernel.trace import TraceLogger
 from smitharness.subagents import AntigravityAdapter, ClaudeCodeAdapter, CodexAdapter, QoderCNAdapter, SubagentAdapter
+from smitharness.subagents.base import resolve_live_mcp_servers
 
 
 def build_plan_system_prompt(adapter: EngineAdapter) -> str:
@@ -89,11 +92,6 @@ Output strict JSON with schema:
 }}"""
 
 
-# Legacy constants retained for backward compatibility with callers referencing them directly
-PLAN_SYSTEM_PROMPT = build_plan_system_prompt(get_engine_adapter("godot"))
-REFLECT_SYSTEM_PROMPT = build_reflect_system_prompt(get_engine_adapter("godot"))
-
-
 class SmitharnessAgent:
     """Minimal AI-native Agent runtime running on the compute node."""
 
@@ -108,12 +106,12 @@ class SmitharnessAgent:
         self.client = client
         self.adapters: dict[str, SubagentAdapter] = adapters or {
             "codex": CodexAdapter(cfg.tools.codex),
-            "qoder-cn": QoderCNAdapter(cfg.tools.qoder_cn, model=cfg.tools.qoder_cn_model),
+            "qoder-cn": QoderCNAdapter(cfg.tools.qoder_cn, model=cfg.tools.qoder_cn_model, vendor_dir=cfg.media.vendor_dir),
             "antigravity": AntigravityAdapter(cfg.tools.antigravity),
-            "claude-code": ClaudeCodeAdapter(cfg.tools.claude_code),
+            "claude-code": ClaudeCodeAdapter(cfg.tools.claude_code, vendor_dir=cfg.media.vendor_dir),
         }
         self.brain = build_brain(cfg.brain, self.adapters)
-        self.merge_queue = MergeQueue(cfg.worktrees_dir)
+        self.merge_queue = MergeQueue(cfg.worktrees_dir, ssh_key=cfg.github.ssh_key)
         self.skills = SkillManager(cfg.skills_dir, cfg.knowledge_dir)
         self._active_run_id = ""
         self._stop = threading.Event()
@@ -124,7 +122,8 @@ class SmitharnessAgent:
             self.cfg.tools.godot, "--version"
         )
         blender_ver = self._cmd_first_line(self.cfg.tools.blender, "--background", "--version")
-        chrome_ok = Path(self.cfg.tools.chrome).exists()
+        chrome_bin = os.path.expanduser(self.cfg.tools.chrome or "")
+        chrome_ok = bool(chrome_bin and (Path(chrome_bin).exists() or shutil.which(chrome_bin)))
         gh_ok = bool(self.cfg.read_github_token()) or Path(self.cfg.github.ssh_key).expanduser().exists()
         agents_status = {aid: ad.probe().to_dict() for aid, ad in self.adapters.items()}
         return {
@@ -177,10 +176,14 @@ class SmitharnessAgent:
 
     @staticmethod
     def _cmd_first_line(exe: str, *args: str) -> str:
-        if not exe or not Path(exe).exists():
+        if not exe:
+            return ""
+        expanded = os.path.expanduser(exe)
+        resolved = expanded if Path(expanded).exists() else (shutil.which(expanded) or "")
+        if not resolved:
             return ""
         try:
-            res = subprocess.run([exe, *args], capture_output=True, text=True, timeout=10)
+            res = subprocess.run([resolved, *args], capture_output=True, text=True, timeout=10)
             lines = [ln.strip() for ln in res.stdout.splitlines() if ln.strip()]
             return lines[0] if lines else ""
         except Exception:
@@ -388,9 +391,22 @@ class SmitharnessAgent:
         mcp_mgr = None
         blender_mcp_mgr: BlenderMCPManager | None = None
         blender_mcp_live = False
-        temp_mcp_file: Path | None = None
+        mcp_file = wt_dir / ".mcp.json"
+        mcp_file_managed = False
+        prev_mcp_bytes: bytes | None = None
         prev_unreal_mcp_env = os.environ.get("UNREAL_MCP_URL")
         prev_blender_port_env = os.environ.get("BLENDER_MCP_PORT")
+
+        def _restore_mcp_file() -> None:
+            nonlocal mcp_file_managed
+            if not mcp_file_managed:
+                return
+            mcp_file_managed = False
+            if prev_mcp_bytes is not None:
+                mcp_file.write_bytes(prev_mcp_bytes)
+            else:
+                mcp_file.unlink(missing_ok=True)
+
         try:
             if (
                 isinstance(engine_adapter, UnrealEngineAdapter)
@@ -401,8 +417,6 @@ class SmitharnessAgent:
                 mcp_mgr = engine_adapter.make_mcp_manager(self.cfg)
                 if mcp_mgr and uproject:
                     if mcp_mgr.start_for_project(uproject, emit=lambda k, m: emit(k, m)):
-                        if not (wt_dir / ".mcp.json").exists():
-                            temp_mcp_file = mcp_mgr.write_project_mcp_config(wt_dir)
                         os.environ["UNREAL_MCP_URL"] = mcp_mgr.endpoint_url
                     else:
                         emit("system", "UE 5.9 live MCP unavailable; continuing in headless C++/Python mode")
@@ -420,6 +434,25 @@ class SmitharnessAgent:
                     blender_mcp_live = True
                 else:
                     emit("system", "Blender live MCP unavailable; continuing in headless bpy/smitharness-media mode")
+
+            live_servers = resolve_live_mcp_servers()
+            if live_servers:
+                existing_cfg: dict[str, Any] = {}
+                if mcp_file.exists():
+                    prev_mcp_bytes = mcp_file.read_bytes()
+                    try:
+                        parsed_mcp = json.loads(prev_mcp_bytes.decode("utf-8"))
+                        if isinstance(parsed_mcp, dict):
+                            existing_cfg = parsed_mcp
+                    except Exception:
+                        existing_cfg = {}
+                merged_servers = existing_cfg.get("mcpServers")
+                if not isinstance(merged_servers, dict):
+                    merged_servers = {}
+                    existing_cfg["mcpServers"] = merged_servers
+                merged_servers.update(live_servers)
+                mcp_file.write_text(json.dumps(existing_cfg, indent=2) + "\n", encoding="utf-8")
+                mcp_file_managed = True
 
             prompt = assemble_task_prompt(
                 repo_dir=wt_dir,
@@ -445,14 +478,12 @@ class SmitharnessAgent:
                 timeout_sec=self.cfg.task_timeout_sec,
                 emit=lambda k, m: emit(k, m),
             )
-            # Release live Editor / Blender MCP processes and strip temp .mcp.json before headless gates & Git commit
+            # Release live Editor / Blender MCP processes and restore/strip temp .mcp.json before headless gates & Git commit
             if mcp_mgr is not None:
                 mcp_mgr.stop_gracefully()
             if blender_mcp_mgr is not None:
                 blender_mcp_mgr.stop_gracefully()
-            if temp_mcp_file is not None and temp_mcp_file.exists():
-                temp_mcp_file.unlink(missing_ok=True)
-                temp_mcp_file = None
+            _restore_mcp_file()
 
             if res.exit_code != 0:
                 wip_ref = self.merge_queue.save_wip_branch(
@@ -476,10 +507,18 @@ class SmitharnessAgent:
                 wt_dir, project["id"], task["discipline"], run_id, engine_adapter, emit
             )
             if not gate_ok:
+                wip_ref = self.merge_queue.save_wip_branch(
+                    repo_dir, wt_dir, slug, task["id"], run_id, default_branch=branch
+                )
+                if wip_ref:
+                    emit("system", f"Preserved gate-rejected worktree snapshot on recovery branch {wip_ref}")
+                summary_msg = f"Harness gate rejected changes: {gate_summary}"
+                if wip_ref:
+                    summary_msg = f"{summary_msg} (WIP preserved at {wip_ref})"
                 return {
                     "status": "failed",
                     "exit_code": 2,
-                    "summary": f"Harness gate rejected changes: {gate_summary}",
+                    "summary": summary_msg,
                     "base_sha": base_sha,
                     "metrics": {"duration_ms": res.duration_ms, "tool_calls": res.tool_calls},
                 }
@@ -517,8 +556,7 @@ class SmitharnessAgent:
                 mcp_mgr.stop_gracefully()
             if blender_mcp_mgr is not None:
                 blender_mcp_mgr.stop_gracefully()
-            if temp_mcp_file is not None and temp_mcp_file.exists():
-                temp_mcp_file.unlink(missing_ok=True)
+            _restore_mcp_file()
             if prev_unreal_mcp_env is None:
                 os.environ.pop("UNREAL_MCP_URL", None)
             else:
@@ -683,9 +721,17 @@ class SmitharnessAgent:
                         mt = "application/vnd.android.package-archive" if lp.suffix == ".apk" else (
                             "application/gzip" if lp.name.endswith(".tar.gz") else "application/zip"
                         )
-                        art = self.client.upload_large_artifact(
-                            run_id, project["id"], str(item.get("kind") or "native_build"), lp, media_type=mt
-                        )
+                        kind = str(item.get("kind") or "native_build")
+                        try:
+                            art = self.client.upload_large_artifact(
+                                run_id, project["id"], kind, lp, media_type=mt
+                            )
+                        except httpx.HTTPStatusError as exc:
+                            if exc.response.status_code == 503 and lp.stat().st_size < 100 * 1024 * 1024:
+                                emit("system", f"External S3 storage unavailable (503); falling back to control-plane upload for {lp.name}")
+                                art = self.client.upload_artifact(run_id, project["id"], kind, lp, mt)
+                            else:
+                                raise
                         item["artifact_id"] = art["id"]
                     uploaded_deliverables.append(item)
                 if web_qa_res:
@@ -821,15 +867,17 @@ class SmitharnessAgent:
                     }
                 )
 
-            # Sync any previously approved skill proposals into this repo's .smitharness/skills/
+            # Sync any previously approved/rolled-back skill proposals in chronological (oldest-first) order
             if self.client is not None:
-                for p in self.client.list_proposals(project["id"]):
+                for p in reversed(self.client.list_proposals(project["id"])):
                     if p.get("status") == "approved":
                         self.skills.apply_project_skill_update(
                             wt_dir, p["skill_name"], int(p["to_version"]), p["diff_patch"], p["id"]
                         )
                     elif p.get("status") == "rolled_back":
-                        self.skills.rollback_project_skill(wt_dir, p["skill_name"], int(p["from_version"]))
+                        self.skills.rollback_project_skill(
+                            wt_dir, p["skill_name"], int(p["from_version"]), proposal_id=str(p.get("id") or "")
+                        )
 
             merge = self.merge_queue.commit_and_merge(
                 repo_dir,

@@ -17,7 +17,6 @@ class BrainConfig(BaseModel):
     base_url: str = "https://api.openai.com/v1"
     model: str = "gpt-5"
     api_key_env: str = "OPENAI_API_KEY"
-    max_steps: int = 8
 
 
 class ToolsConfig(BaseModel):
@@ -27,7 +26,6 @@ class ToolsConfig(BaseModel):
     enable_blender_live_mcp: bool = True
     chrome: str = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
     node: str = ""
-    pnpm: str = ""
     smitharness_engine: str = ""
     unreal_root: str = ""
     codex: str = "/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex"

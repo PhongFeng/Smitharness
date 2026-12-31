@@ -9,6 +9,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from smitharness.subagents.base import sanitized_env
+
 
 @dataclass
 class GlbCheckResult:
@@ -45,17 +47,19 @@ class GlbCheckResult:
 
 
 def _parse_glb_json(glb_path: Path) -> dict[str, Any]:
-    data = glb_path.read_bytes()
-    if len(data) < 20:
-        raise ValueError("GLB file too small")
-    magic, version, length = struct.unpack_from("<4sII", data, 0)
-    if magic != b"glTF" or version != 2:
-        raise ValueError(f"Not a valid glTF 2.0 GLB (magic={magic!r}, version={version})")
-    chunk_len, chunk_type = struct.unpack_from("<II", data, 12)
-    if chunk_type != 0x4E4F534A:  # JSON
-        raise ValueError("First GLB chunk is not JSON")
-    raw_json = data[20 : 20 + chunk_len].decode("utf-8")
-    return json.loads(raw_json)
+    with glb_path.open("rb") as fh:
+        header = fh.read(20)
+        if len(header) < 20:
+            raise ValueError("GLB file too small")
+        magic, version, _length, chunk_len, chunk_type = struct.unpack("<4sIIII", header)
+        if magic != b"glTF" or version != 2:
+            raise ValueError(f"Not a valid glTF 2.0 GLB (magic={magic!r}, version={version})")
+        if chunk_type != 0x4E4F534A:  # JSON
+            raise ValueError("First GLB chunk is not JSON")
+        raw_bytes = fh.read(chunk_len)
+    if len(raw_bytes) < chunk_len:
+        raise ValueError("Truncated GLB JSON chunk")
+    return json.loads(raw_bytes.decode("utf-8"))
 
 
 def verify_glb_file(glb_path: Path, max_triangles: int = 25000) -> GlbCheckResult:
@@ -96,13 +100,17 @@ def verify_glb_file(glb_path: Path, max_triangles: int = 25000) -> GlbCheckResul
                     for axis in range(3):
                         min_pt[axis] = min(min_pt[axis], float(amin[axis]))
                         max_pt[axis] = max(max_pt[axis], float(amax[axis]))
-            mode = prim.get("mode", 4)  # 4 = TRIANGLES
+            mode = prim.get("mode", 4)  # 4 = TRIANGLES, 5 = TRIANGLE_STRIP, 6 = TRIANGLE_FAN
             idx_acc = prim.get("indices")
+            vert_count = 0
+            if isinstance(idx_acc, int) and 0 <= idx_acc < len(accessors):
+                vert_count = int(accessors[idx_acc].get("count", 0))
+            elif isinstance(pos_idx, int) and 0 <= pos_idx < len(accessors):
+                vert_count = int(accessors[pos_idx].get("count", 0))
             if mode == 4:
-                if isinstance(idx_acc, int) and 0 <= idx_acc < len(accessors):
-                    total_tris += int(accessors[idx_acc].get("count", 0)) // 3
-                elif isinstance(pos_idx, int) and 0 <= pos_idx < len(accessors):
-                    total_tris += int(accessors[pos_idx].get("count", 0)) // 3
+                total_tris += vert_count // 3
+            elif mode in (5, 6):
+                total_tris += max(0, vert_count - 2)
 
     has_pbr = any("pbrMetallicRoughness" in m for m in materials if isinstance(m, dict))
     has_skinning = bool(skins) and has_joints and has_weights
@@ -225,18 +233,19 @@ def render_glb_turntable(blender_bin: str, glb_path: Path, out_png: Path, timeou
     with tempfile.NamedTemporaryFile("w", suffix=".py", delete=False, encoding="utf-8") as tf:
         tf.write(_TURNTABLE_BLENDER_PY)
         script_path = Path(tf.name)
+    tiles = [Path(f"{out_png}.{tag}.png") for tag in ("front", "side", "back", "iso")]
     try:
         proc = subprocess.run(
             [blender_bin, "--background", "--factory-startup", "--python", str(script_path), "--", str(glb_path), str(out_png)],
             capture_output=True,
             text=True,
             timeout=timeout_sec,
+            env=sanitized_env(),
         )
         if proc.returncode != 0:
             return False
         from PIL import Image
 
-        tiles = [Path(f"{out_png}.{tag}.png") for tag in ("front", "side", "back", "iso")]
         if not all(t.exists() for t in tiles):
             return False
         sheet = Image.new("RGB", (1024, 1024), (15, 23, 36))
@@ -244,12 +253,13 @@ def render_glb_turntable(blender_bin: str, glb_path: Path, out_png: Path, timeou
         for tile, pos in zip(tiles, positions):
             with Image.open(tile) as img:
                 sheet.paste(img.convert("RGB").resize((512, 512)), pos)
-            tile.unlink(missing_ok=True)
         sheet.save(out_png, format="PNG")
         return True
     except Exception:
         return False
     finally:
+        for tile in tiles:
+            tile.unlink(missing_ok=True)
         script_path.unlink(missing_ok=True)
 
 
@@ -411,6 +421,7 @@ def render_glb_animation_sheets(
             capture_output=True,
             text=True,
             timeout=timeout_sec,
+            env=sanitized_env(),
         )
         if proc.returncode != 0:
             return {}

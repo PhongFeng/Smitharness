@@ -9,13 +9,14 @@ from pathlib import Path
 from typing import Any
 
 from smitharness.harness.blender_pbr import render_glb_animation_sheets, verify_glb_file
+from smitharness.subagents.base import sanitized_env
 
 
 # Canonical humanoid bone map aligned with Mixamo, CMU mocap, and Godot SkeletonProfileHumanoid
 CANONICAL_BONE_ALIASES: dict[str, list[str]] = {
     "Hips": ["hips", "pelvis", "root_hips", "mixamorig:hips", "hip"],
     "Spine": ["spine", "lowerback", "spine1", "mixamorig:spine", "abdomen"],
-    "Chest": ["chest", "spine2", "upperback", "thorax", "mixamorig:spine2", "spine1"],
+    "Chest": ["chest", "spine2", "upperback", "thorax", "mixamorig:spine2"],
     "Neck": ["neck", "neck1", "lowerneck", "mixamorig:neck"],
     "Head": ["head", "mixamorig:head"],
     "Shoulder_L": ["shoulder_l", "leftshoulder", "lcollar", "l_shoulder", "mixamorig:leftshoulder"],
@@ -371,6 +372,7 @@ def retarget_bvh_to_glb(
             capture_output=True,
             text=True,
             timeout=timeout_sec,
+            env=sanitized_env(),
         )
         if proc.returncode != 0 or not out_glb.exists():
             raise RuntimeError(f"Blender BVH retarget failed (rc={proc.returncode}): {(proc.stderr or proc.stdout)[-800:]}")

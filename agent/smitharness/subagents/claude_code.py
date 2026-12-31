@@ -4,12 +4,18 @@ import json
 import os
 import shutil
 import subprocess
-import sys
 import time
 from pathlib import Path
 from typing import Any
 
-from .base import AgentRunResult, AgentStatus, EventCallback, run_streaming_cli, sanitized_env
+from .base import (
+    AgentRunResult,
+    AgentStatus,
+    EventCallback,
+    resolve_live_mcp_servers,
+    run_streaming_cli,
+    sanitized_env,
+)
 
 
 class ClaudeCodeAdapter:
@@ -18,8 +24,9 @@ class ClaudeCodeAdapter:
     agent_id = "claude-code"
     display_name = "Claude Code"
 
-    def __init__(self, command: str) -> None:
+    def __init__(self, command: str, vendor_dir: str | Path | None = None) -> None:
         self.command = command
+        self.vendor_dir = Path(os.path.expanduser(str(vendor_dir))) if vendor_dir else (Path.home() / ".smitharness" / "vendor")
 
     def _resolve_cmd(self) -> str | None:
         if self.command:
@@ -44,23 +51,7 @@ class ClaudeCodeAdapter:
     @staticmethod
     def _live_mcp_config() -> str | None:
         """Build inline MCP config for on-demand Blender MCP and/or UE 5.9 official MCP when active for this run."""
-        servers: dict[str, Any] = {}
-        blender_port = os.environ.get("BLENDER_MCP_PORT", "").strip()
-        if blender_port:
-            venv_bin = Path(sys.executable).resolve().parent / "mcp-for-blender"
-            exe = str(venv_bin) if venv_bin.exists() else shutil.which("mcp-for-blender")
-            if exe:
-                servers["blender"] = {
-                    "command": exe,
-                    "env": {
-                        "BLENDER_HOST": "localhost",
-                        "BLENDER_PORT": blender_port,
-                        "DISABLE_TELEMETRY": "true",
-                    },
-                }
-        unreal_url = os.environ.get("UNREAL_MCP_URL", "").strip()
-        if unreal_url:
-            servers["unreal"] = {"type": "http", "url": unreal_url}
+        servers = resolve_live_mcp_servers()
         if not servers:
             return None
         return json.dumps({"mcpServers": servers}, separators=(",", ":"))
@@ -158,7 +149,7 @@ class ClaudeCodeAdapter:
             live_mcp = self._live_mcp_config()
             if live_mcp:
                 cmd.extend(["--mcp-config", live_mcp])
-            blender_skills_dir = Path.home() / ".smitharness" / "vendor" / "blender-skills"
+            blender_skills_dir = self.vendor_dir / "blender-skills"
             if blender_skills_dir.exists():
                 cmd.extend(["--plugin-dir", str(blender_skills_dir)])
 

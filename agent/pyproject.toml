@@ -5,10 +5,11 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "smitharness-agent"
 version = "2.0.0"
-description = "AI-native, multimodal, evolvable Godot 3D game development Agent"
+description = "AI-native, multimodal, evolvable multi-engine game development Agent"
 requires-python = ">=3.12"
 dependencies = [
     "httpx>=0.27.0",
+    "httpcore>=1.0.0",
     "pydantic>=2.7.0",
     "pyyaml>=6.0.1",
     "numpy>=1.26.0",

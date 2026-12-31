@@ -8,7 +8,14 @@ import time
 from pathlib import Path
 from typing import Any
 
-from .base import AgentRunResult, AgentStatus, EventCallback, run_streaming_cli, sanitized_env
+from .base import (
+    AgentRunResult,
+    AgentStatus,
+    EventCallback,
+    resolve_live_mcp_servers,
+    run_streaming_cli,
+    sanitized_env,
+)
 
 
 class QoderCNAdapter:
@@ -17,9 +24,10 @@ class QoderCNAdapter:
     agent_id = "qoder-cn"
     display_name = "Qoder CN"
 
-    def __init__(self, command: str, model: str = "") -> None:
+    def __init__(self, command: str, model: str = "", vendor_dir: str | Path | None = None) -> None:
         self.command = command
         self.model = model.strip()
+        self.vendor_dir = Path(os.path.expanduser(str(vendor_dir))) if vendor_dir else (Path.home() / ".smitharness" / "vendor")
         self._detected_model: str | None = None
 
     def _resolve_cmd(self) -> str | None:
@@ -116,14 +124,12 @@ class QoderCNAdapter:
             cmd.extend(["--tools=Read,Glob,Grep", "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}'])
         else:
             cmd.extend(["--permission-mode", "accept_edits"])
-            allowed_mcp: list[str] = []
-            if os.environ.get("BLENDER_MCP_PORT", "").strip():
-                allowed_mcp.append("blender")
-            if os.environ.get("UNREAL_MCP_URL", "").strip():
-                allowed_mcp.append("unreal")
-            for name in allowed_mcp:
-                cmd.extend(["--allowed-mcp-server-names", name])
-            blender_skills_dir = Path.home() / ".smitharness" / "vendor" / "blender-skills"
+            live_servers = resolve_live_mcp_servers()
+            if live_servers:
+                cmd.extend(["--mcp-config", json.dumps({"mcpServers": live_servers}, separators=(",", ":"))])
+                for name in live_servers:
+                    cmd.extend(["--allowed-mcp-server-names", name])
+            blender_skills_dir = self.vendor_dir / "blender-skills"
             if blender_skills_dir.exists():
                 cmd.extend(["--plugin-dir", str(blender_skills_dir)])
 

@@ -11,12 +11,12 @@ from smitharness.kernel.loop import SmitharnessAgent
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="smitharness-agent", description="Smitharness v2 Godot 3D Game Agent")
+    parser = argparse.ArgumentParser(prog="smitharness-agent", description="Smitharness v2 Multi-Engine Game Development Agent")
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     p_chk = sub.add_parser(
         "check",
-        help="Probe Codex, Qoder CN, Antigravity, Claude Code, Godot 4, Blender 5.3, Chrome, and GitHub readiness",
+        help="Probe Codex, Qoder CN, Antigravity, Claude Code, Godot 4, Smitharness Engine, Unreal 5.9, Blender 5.3, Chrome, and GitHub readiness",
     )
     p_chk.add_argument("--config", required=True)
     p_chk.add_argument("--ping", action="store_true", help="Also run a live read-only PONG connectivity check per subagent")

@@ -1,0 +1,5 @@
+game/.godot/
+game/build/
+.smitharness-verify/
+.DS_Store
+*.tmp

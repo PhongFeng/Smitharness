@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import os
+import shutil
 import subprocess
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -20,11 +22,19 @@ class GodotEngineAdapter:
     project_marker: str = "game/project.godot"
     asset_models_rel: str = "game/assets/models"
     asset_audio_rel: str = "game/assets/audio"
-    bootstrap_placeholders: tuple[str, ...] = ("README.md", "docs/product/gdd.md", "game/project.godot")
+    bootstrap_placeholders: tuple[str, ...] = (
+        "README.md",
+        "AGENTS.md",
+        "docs/product/gdd.md",
+        "docs/product/art-bible.md",
+        "docs/product/audio-bible.md",
+        "game/project.godot",
+    )
 
     def probe(self, cfg: "AgentConfig") -> EngineCapability:
-        exe = cfg.tools.godot
-        if not exe or not Path(exe).exists():
+        raw = os.path.expanduser(cfg.tools.godot or "")
+        exe = raw if (raw and Path(raw).exists()) else (shutil.which(raw) if raw else None)
+        if not exe:
             return EngineCapability(available=False)
         ver = ""
         try:

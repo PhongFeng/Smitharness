@@ -1,7 +1,11 @@
 from __future__ import annotations
 
 import os
+import shutil
+import signal
 import subprocess
+import sys
+import threading
 import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -105,6 +109,44 @@ def sanitized_env(extra: dict[str, str] | None = None) -> dict[str, str]:
     return env
 
 
+def resolve_live_mcp_servers() -> dict[str, Any]:
+    """Return active on-demand MCP servers (Blender MCP and/or UE 5.9 official MCP) for the current task run."""
+    servers: dict[str, Any] = {}
+    blender_port = os.environ.get("BLENDER_MCP_PORT", "").strip()
+    if blender_port:
+        exe_name = "mcp-for-blender.exe" if os.name == "nt" else "mcp-for-blender"
+        venv_bin = Path(sys.executable).resolve().parent / exe_name
+        exe = str(venv_bin) if venv_bin.exists() else shutil.which("mcp-for-blender")
+        if exe:
+            servers["blender"] = {
+                "command": exe,
+                "env": {
+                    "BLENDER_HOST": "localhost",
+                    "BLENDER_PORT": blender_port,
+                    "DISABLE_TELEMETRY": "true",
+                },
+            }
+    unreal_url = os.environ.get("UNREAL_MCP_URL", "").strip()
+    if unreal_url:
+        servers["unreal"] = {"type": "http", "url": unreal_url}
+    return servers
+
+
+def _terminate_proc_tree(proc: subprocess.Popen[str]) -> None:
+    if proc.poll() is not None:
+        return
+    try:
+        if os.name != "nt":
+            os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+        else:
+            proc.kill()
+    except Exception:
+        try:
+            proc.kill()
+        except Exception:
+            pass
+
+
 def run_streaming_cli(
     cmd: list[str],
     *,
@@ -115,35 +157,57 @@ def run_streaming_cli(
     emit: EventCallback | None = None,
     env: dict[str, str] | None = None,
 ) -> int:
-    proc = subprocess.Popen(
-        cmd,
-        cwd=str(cwd),
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        env=env or sanitized_env(),
-    )
+    popen_kwargs: dict[str, Any] = {
+        "cwd": str(cwd),
+        "stdin": subprocess.PIPE,
+        "stdout": subprocess.PIPE,
+        "stderr": subprocess.PIPE,
+        "text": True,
+        "encoding": "utf-8",
+        "errors": "replace",
+        "env": env or sanitized_env(),
+    }
+    if os.name != "nt":
+        popen_kwargs["start_new_session"] = True
+
+    proc = subprocess.Popen(cmd, **popen_kwargs)
     assert proc.stdin is not None and proc.stdout is not None and proc.stderr is not None
 
-    try:
-        proc.stdin.write(stdin_text)
-        proc.stdin.close()
-    except BrokenPipeError:
-        pass
+    timed_out = threading.Event()
 
-    import threading
+    def _on_timeout() -> None:
+        timed_out.set()
+        _terminate_proc_tree(proc)
+
+    watchdog = threading.Timer(max(1.0, float(timeout_sec)), _on_timeout)
+    watchdog.daemon = True
+    watchdog.start()
+
+    def _feed_stdin() -> None:
+        assert proc.stdin is not None
+        try:
+            proc.stdin.write(stdin_text)
+        except OSError:
+            pass
+        finally:
+            try:
+                proc.stdin.close()
+            except OSError:
+                pass
 
     def _drain_stderr() -> None:
         assert proc.stderr is not None
-        for line in proc.stderr:
-            text = line.rstrip("\r\n")
-            if text and emit:
-                emit("diagnostic", text)
+        try:
+            for line in proc.stderr:
+                text = line.rstrip("\r\n")
+                if text and emit:
+                    emit("diagnostic", text)
+        except OSError:
+            pass
 
+    stdin_thread = threading.Thread(target=_feed_stdin, daemon=True)
     stderr_thread = threading.Thread(target=_drain_stderr, daemon=True)
+    stdin_thread.start()
     stderr_thread.start()
 
     try:
@@ -151,12 +215,36 @@ def run_streaming_cli(
             text = line.rstrip("\r\n")
             if text:
                 parse_stdout_line(text)
-        code = proc.wait(timeout=timeout_sec)
+        code = proc.wait(timeout=max(5.0, float(timeout_sec)))
     except subprocess.TimeoutExpired:
-        proc.kill()
+        timed_out.set()
+        _terminate_proc_tree(proc)
+        try:
+            proc.wait(timeout=5)
+        except Exception:
+            pass
         code = 124
+    finally:
+        watchdog.cancel()
+        if timed_out.is_set():
+            _terminate_proc_tree(proc)
+            try:
+                proc.wait(timeout=5)
+            except Exception:
+                pass
+        try:
+            proc.stdout.close()
+        except OSError:
+            pass
+        try:
+            proc.stderr.close()
+        except OSError:
+            pass
+        stdin_thread.join(timeout=2)
+        stderr_thread.join(timeout=3)
+
+    if timed_out.is_set():
         if emit:
             emit("error", f"Subagent timed out after {timeout_sec}s")
-    finally:
-        stderr_thread.join(timeout=3)
+        return 124
     return code

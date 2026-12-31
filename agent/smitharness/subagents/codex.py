@@ -8,7 +8,15 @@ import time
 from pathlib import Path
 from typing import Any
 
-from .base import AgentQuota, AgentRunResult, AgentStatus, EventCallback, run_streaming_cli, sanitized_env
+from .base import (
+    AgentQuota,
+    AgentRunResult,
+    AgentStatus,
+    EventCallback,
+    resolve_live_mcp_servers,
+    run_streaming_cli,
+    sanitized_env,
+)
 
 
 class CodexAdapter:
@@ -147,7 +155,7 @@ class CodexAdapter:
                 "-",
             ]
         else:
-            # --approve-for-me keeps workspace-write sandboxing while auto-reviewing MCP tool calls (e.g. blender MCP).
+            # --approve-for-me keeps workspace-write sandboxing while auto-reviewing MCP tool calls (e.g. blender/unreal MCP).
             cmd = [
                 exe,
                 "exec",
@@ -156,8 +164,15 @@ class CodexAdapter:
                 "--color",
                 "never",
                 "--approve-for-me",
-                "-",
             ]
+            for name, cfg in resolve_live_mcp_servers().items():
+                if cfg.get("url"):
+                    cmd.extend(["-c", f"mcp_servers.{name}.url={json.dumps(str(cfg['url']))}"])
+                elif cfg.get("command"):
+                    cmd.extend(["-c", f"mcp_servers.{name}.command={json.dumps(str(cfg['command']))}"])
+                    for ek, ev in (cfg.get("env") or {}).items():
+                        cmd.extend(["-c", f"mcp_servers.{name}.env.{ek}={json.dumps(str(ev))}"])
+            cmd.append("-")
 
         messages: list[str] = []
         errors: list[str] = []

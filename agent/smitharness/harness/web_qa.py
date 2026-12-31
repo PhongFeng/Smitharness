@@ -3,8 +3,9 @@ from __future__ import annotations
 import functools
 import http.server
 import json
+import os
 import re
-import socketserver
+import shutil
 import threading
 import time
 from dataclasses import dataclass, field
@@ -74,9 +75,10 @@ class _WasmHTTPHandler(http.server.SimpleHTTPRequestHandler):
         return
 
 
-def _start_local_server(web_dir: Path) -> tuple[socketserver.TCPServer, int]:
+def _start_local_server(web_dir: Path) -> tuple[http.server.ThreadingHTTPServer, int]:
     handler = functools.partial(_WasmHTTPHandler, directory=str(web_dir))
-    httpd = socketserver.TCPServer(("127.0.0.1", 0), handler)
+    httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    httpd.daemon_threads = True
     port = httpd.server_address[1]
     thread = threading.Thread(target=httpd.serve_forever, daemon=True)
     thread.start()
@@ -205,8 +207,15 @@ def verify_web_build(
                     "--autoplay-policy=no-user-gesture-required",
                 ],
             }
-            if chrome_bin and Path(chrome_bin).exists():
-                launch_kwargs["executable_path"] = chrome_bin
+            resolved_chrome = ""
+            if chrome_bin:
+                expanded_chrome = os.path.expanduser(chrome_bin)
+                if Path(expanded_chrome).exists():
+                    resolved_chrome = expanded_chrome
+                else:
+                    resolved_chrome = shutil.which(expanded_chrome) or ""
+            if resolved_chrome:
+                launch_kwargs["executable_path"] = resolved_chrome
 
             browser = pw.chromium.launch(**launch_kwargs)
             page = browser.new_page(viewport={"width": 1280, "height": 720})
@@ -226,10 +235,12 @@ def verify_web_build(
             box = page.locator("canvas").bounding_box()
 
             if script_cfg is not None:
-                # Focus canvas first
-                if box:
+                # Only focus canvas automatically if the first step relies on keyboard input (avoid accidental center clicks on title/UI buttons)
+                first_step = script_cfg["steps"][0] if script_cfg["steps"] and isinstance(script_cfg["steps"][0], dict) else {}
+                first_act = str(first_step.get("action") or "").strip().lower()
+                if box and first_act in ("key_tap", "key_hold"):
                     page.mouse.click(box["x"] + box["width"] * 0.5, box["y"] + box["height"] * 0.5)
-                    page.wait_for_timeout(250)
+                    page.wait_for_timeout(200)
                 for idx, step in enumerate(script_cfg["steps"]):
                     if not isinstance(step, dict):
                         continue

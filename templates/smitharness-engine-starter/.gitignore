@@ -1,0 +1,6 @@
+node_modules/
+game/node_modules/
+game/dist/
+.smitharness-verify/
+.DS_Store
+*.tmp

@@ -6,19 +6,6 @@ from typing import Any
 from smitharness.engines import get_engine_adapter
 
 
-# Legacy lookup preserved for callers inspecting default Godot discipline mapping
-DISCIPLINE_SKILLS: dict[str, list[str]] = {
-    "product": ["godot-3d-architecture"],
-    "tech": ["godot-3d-architecture"],
-    "blender_3d": ["blender-pbr-asset"],
-    "audio": ["procedural-audio"],
-    "ui": ["godot-ui-hud"],
-    "godot_dev": ["godot-3d-architecture", "godot-ui-hud"],
-    "engine_dev": ["godot-3d-architecture", "godot-ui-hud"],
-    "qa": ["godot-3d-qa"],
-}
-
-
 def _read_bounded(path: Path, max_chars: int = 4000) -> str:
     if not path.exists() or not path.is_file():
         return ""

@@ -2,12 +2,16 @@ from __future__ import annotations
 
 import json
 import os
+import platform
+import shutil
 import subprocess
 import tempfile
 import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+
+from smitharness.subagents.base import sanitized_env
 
 
 @dataclass
@@ -60,10 +64,27 @@ def _collect_godot_errors(output: str) -> list[str]:
     return errs[:25]
 
 
+def _resolve_godot_bin(godot_bin: str) -> str:
+    if not godot_bin:
+        return ""
+    expanded = os.path.expanduser(godot_bin)
+    if Path(expanded).exists():
+        return expanded
+    return shutil.which(expanded) or ""
+
+
 def _godot_verify_env() -> tuple[dict[str, str], tempfile.TemporaryDirectory[str] | None]:
     """Use an isolated writable HOME for Godot headless verify when running inside sandboxed CLIs."""
-    env = dict(os.environ)
-    default_data = Path.home() / "Library" / "Application Support" / "Godot"
+    env = sanitized_env()
+    sys_name = platform.system().lower()
+    if sys_name == "darwin":
+        default_data = Path.home() / "Library" / "Application Support" / "Godot"
+    elif sys_name == "windows":
+        appdata = os.environ.get("APPDATA") or str(Path.home() / "AppData" / "Roaming")
+        default_data = Path(appdata) / "Godot"
+    else:
+        xdg_data = os.environ.get("XDG_DATA_HOME") or str(Path.home() / ".local" / "share")
+        default_data = Path(xdg_data) / "godot"
     writable = False
     try:
         default_data.mkdir(parents=True, exist_ok=True)
@@ -79,7 +100,10 @@ def _godot_verify_env() -> tuple[dict[str, str], tempfile.TemporaryDirectory[str
     # Symlink host export_templates (read-only) so sandboxed web exports need zero template copying
     host_tpls = default_data / "export_templates"
     if host_tpls.exists():
-        dst_parent = Path(tmp.name) / "Library" / "Application Support" / "Godot"
+        if sys_name == "darwin":
+            dst_parent = Path(tmp.name) / "Library" / "Application Support" / "Godot"
+        else:
+            dst_parent = Path(tmp.name) / "godot"
         dst_parent.mkdir(parents=True, exist_ok=True)
         try:
             (dst_parent / "export_templates").symlink_to(host_tpls)
@@ -96,7 +120,8 @@ def verify_godot_project(godot_bin: str, repo_dir: Path, timeout_sec: int = 180)
     game_dir = repo_dir / "game"
     if not (game_dir / "project.godot").exists():
         return GodotVerifyResult(passed=False, import_ok=False, tests_ok=False, errors=["game/project.godot missing"])
-    if not Path(godot_bin).exists():
+    exe = _resolve_godot_bin(godot_bin)
+    if not exe:
         return GodotVerifyResult(passed=False, import_ok=False, tests_ok=False, errors=[f"Godot binary not found: {godot_bin}"])
 
     errors: list[str] = []
@@ -104,7 +129,7 @@ def verify_godot_project(godot_bin: str, repo_dir: Path, timeout_sec: int = 180)
     try:
         # 1. Headless asset/resource import check
         imp = subprocess.run(
-            [godot_bin, "--headless", "--path", str(game_dir), "--import", "--quit"],
+            [exe, "--headless", "--path", str(game_dir), "--import", "--quit"],
             capture_output=True,
             text=True,
             timeout=timeout_sec,
@@ -121,9 +146,9 @@ def verify_godot_project(godot_bin: str, repo_dir: Path, timeout_sec: int = 180)
         test_script = game_dir / "tests" / "run_tests.gd"
         cmd: list[str] | None = None
         if test_scene.exists():
-            cmd = [godot_bin, "--headless", "--path", str(game_dir), "res://tests/test_runner.tscn"]
+            cmd = [exe, "--headless", "--path", str(game_dir), "res://tests/test_runner.tscn"]
         elif test_script.exists():
-            cmd = [godot_bin, "--headless", "--path", str(game_dir), "--script", "res://tests/run_tests.gd"]
+            cmd = [exe, "--headless", "--path", str(game_dir), "--script", "res://tests/run_tests.gd"]
 
         if cmd is not None:
             tst = subprocess.run(
@@ -168,6 +193,9 @@ def export_godot_web(
 ) -> GodotExportResult:
     """Export Godot 4 3D project to WebGL (Compatibility) and package web-build.zip."""
     game_dir = repo_dir / "game"
+    exe = _resolve_godot_bin(godot_bin)
+    if not exe:
+        return GodotExportResult(passed=False, errors=[f"Godot binary not found: {godot_bin}"])
     web_dir = out_dir / "web"
     web_dir.mkdir(parents=True, exist_ok=True)
     index_html = web_dir / "index.html"
@@ -176,7 +204,7 @@ def export_godot_web(
     env, tmp_home = _godot_verify_env()
     try:
         subprocess.run(
-            [godot_bin, "--headless", "--path", str(game_dir), "--import", "--quit"],
+            [exe, "--headless", "--path", str(game_dir), "--import", "--quit"],
             capture_output=True,
             text=True,
             timeout=180,
@@ -184,7 +212,7 @@ def export_godot_web(
         )
 
         exp = subprocess.run(
-            [godot_bin, "--headless", "--path", str(game_dir), "--export-release", preset_name, str(index_html)],
+            [exe, "--headless", "--path", str(game_dir), "--export-release", preset_name, str(index_html)],
             capture_output=True,
             text=True,
             timeout=timeout_sec,
