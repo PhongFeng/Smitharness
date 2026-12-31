@@ -11,6 +11,9 @@ export function BuildsPlaytestPage({ project }: { project?: Project }) {
   const [rating, setRating] = useState(4);
   const [notes, setNotes] = useState('');
   const [completeMs, setCompleteMs] = useState(false);
+  const [downloadErr, setDownloadErr] = useState('');
+  const uePlatforms = project?.engine === 'unreal' ? project.target_platforms || [] : [];
+  const [verifyPlatform, setVerifyPlatform] = useState(uePlatforms[0] || '');
 
   const builds = useQuery({
     queryKey: ['builds', project?.id],
@@ -30,12 +33,17 @@ export function BuildsPlaytestPage({ project }: { project?: Project }) {
     mutationFn: ({ buildId, idx }: { buildId: string; idx: number }) =>
       api.issueDeliverableDownloadUrl(buildId, idx),
     onSuccess: (res) => {
-      window.open(res.url, '_blank', 'noopener,noreferrer');
+      setDownloadErr('');
+      if (res.url.startsWith('https://') || res.url.startsWith('/api/v1/')) {
+        window.open(res.url, '_blank', 'noopener,noreferrer');
+      } else {
+        setDownloadErr('拒绝打开不安全的下载链接（仅允许 https:// 或站内 /api/v1/ 路径）');
+      }
     },
   });
 
   const verifyMut = useMutation({
-    mutationFn: () => api.triggerVerify(project!.id),
+    mutationFn: () => api.triggerVerify(project!.id, '', verifyPlatform),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['builds'] });
       qc.invalidateQueries({ queryKey: ['tasks'] });
@@ -52,8 +60,10 @@ export function BuildsPlaytestPage({ project }: { project?: Project }) {
       }),
     onSuccess: () => {
       setNotes('');
+      setCompleteMs(false);
       qc.invalidateQueries({ queryKey: ['builds'] });
       qc.invalidateQueries({ queryKey: ['milestones'] });
+      qc.invalidateQueries({ queryKey: ['tasks'] });
     },
   });
 
@@ -66,6 +76,20 @@ export function BuildsPlaytestPage({ project }: { project?: Project }) {
             <p className="muted">每次里程碑自动导出可试玩构建并产出量化 Scorecard，也可随时对当前 main 触发零额度消耗的确定性构建校验。</p>
           </div>
           <div className="row" style={{ gap: 8 }}>
+            {project && uePlatforms.length > 1 && (
+              <select
+                aria-label="选择校验目标平台"
+                style={{ width: 'auto', minWidth: 110 }}
+                value={verifyPlatform}
+                onChange={(e) => setVerifyPlatform(e.target.value)}
+              >
+                {uePlatforms.map((pl) => (
+                  <option key={pl} value={pl}>
+                    {pl}
+                  </option>
+                ))}
+              </select>
+            )}
             {project && (
               <button
                 className="btn"
@@ -78,6 +102,16 @@ export function BuildsPlaytestPage({ project }: { project?: Project }) {
             <span className="pill">{builds.data?.length || 0} 个构建</span>
           </div>
         </div>
+        {verifyMut.error && (
+          <div className="error-banner" style={{ marginBottom: 12 }}>
+            {(verifyMut.error as Error).message}
+          </div>
+        )}
+        {playMut.error && (
+          <div className="error-banner" style={{ marginBottom: 12 }}>
+            {(playMut.error as Error).message}
+          </div>
+        )}
         {verifyMut.isSuccess && (
           <div className="pill ok" style={{ marginBottom: 12 }}>
             已派发确定性校验任务（零 LLM 消耗），算力节点将自动运行资产/音频/引擎测试与自动化 QA 并生成新构建。
@@ -156,7 +190,7 @@ export function BuildsPlaytestPage({ project }: { project?: Project }) {
           <iframe
             title="Game Web Playtest"
             src={ticket.url}
-            sandbox="allow-scripts allow-pointer-lock allow-same-origin"
+            sandbox="allow-scripts allow-pointer-lock allow-downloads"
             style={{ width: '100%', height: 540, border: '1px solid var(--border-strong)', borderRadius: 12, background: '#050507' }}
           />
         </div>
@@ -250,9 +284,9 @@ export function BuildsPlaytestPage({ project }: { project?: Project }) {
                     </button>
                   ))}
                 </div>
-                {downloadMut.error && (
+                {(downloadMut.error || downloadErr) && (
                   <div className="error-banner" style={{ marginTop: 8 }}>
-                    {(downloadMut.error as Error).message}
+                    {downloadErr || (downloadMut.error as Error).message}
                   </div>
                 )}
               </div>

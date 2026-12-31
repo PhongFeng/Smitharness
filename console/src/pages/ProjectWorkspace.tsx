@@ -146,6 +146,11 @@ function ProjectMemoryTab({
           <h3>本项目的技能优化提案</h3>
           <span className="pill">{proposals.data?.length || 0} 条</span>
         </div>
+        {decide.error && (
+          <div className="error-banner" style={{ marginBottom: 12 }}>
+            {(decide.error as Error).message}
+          </div>
+        )}
         <div className="stack">
           {proposals.data?.map((p) => (
             <div key={p.id} className="sub-card">
@@ -162,16 +167,16 @@ function ProjectMemoryTab({
                 <div className="row">
                   {p.status === 'pending' && (
                     <>
-                      <button className="btn primary" onClick={() => decide.mutate({ id: p.id, status: 'approved' })}>
+                      <button className="btn primary" disabled={decide.isPending} onClick={() => decide.mutate({ id: p.id, status: 'approved' })}>
                         批准升级
                       </button>
-                      <button className="btn danger" onClick={() => decide.mutate({ id: p.id, status: 'rejected' })}>
+                      <button className="btn danger" disabled={decide.isPending} onClick={() => decide.mutate({ id: p.id, status: 'rejected' })}>
                         拒绝
                       </button>
                     </>
                   )}
                   {p.status === 'approved' && (
-                    <button className="btn danger" onClick={() => decide.mutate({ id: p.id, status: 'rolled_back' })}>
+                    <button className="btn danger" disabled={decide.isPending} onClick={() => decide.mutate({ id: p.id, status: 'rolled_back' })}>
                       回滚至 v{p.from_version}
                     </button>
                   )}

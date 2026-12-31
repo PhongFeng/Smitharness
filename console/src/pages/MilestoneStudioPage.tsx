@@ -26,8 +26,10 @@ export function MilestoneStudioPage({ project }: { project: Project }) {
     refetchInterval: 4000,
   });
 
-  const activeMs: Milestone | undefined =
-    milestones.data?.find((m) => m.id === selectedMsId) || milestones.data?.[0];
+  const showAllTasks = selectedMsId === '__all__';
+  const activeMs: Milestone | undefined = showAllTasks
+    ? undefined
+    : milestones.data?.find((m) => m.id === selectedMsId) || milestones.data?.[0];
 
   useEffect(() => {
     if (activeMs?.plan_draft?.tasks) {
@@ -38,8 +40,8 @@ export function MilestoneStudioPage({ project }: { project: Project }) {
   }, [activeMs?.id, activeMs?.status]);
 
   const tasks = useQuery({
-    queryKey: ['tasks', project.id, activeMs?.id],
-    queryFn: () => api.listTasks(project.id, activeMs?.id || ''),
+    queryKey: ['tasks', project.id, showAllTasks ? '__all__' : activeMs?.id || ''],
+    queryFn: () => api.listTasks(project.id, showAllTasks ? '' : activeMs?.id || ''),
     refetchInterval: 3500,
   });
 
@@ -53,10 +55,17 @@ export function MilestoneStudioPage({ project }: { project: Project }) {
   });
 
   const activeRun = runs.data?.[0];
+  const isRunLive = activeRun?.status === 'running';
+
+  const historicalEvents = useQuery({
+    queryKey: ['run-events', activeRun?.id],
+    queryFn: () => api.listRunEvents(activeRun!.id),
+    enabled: !!activeRun?.id && !isRunLive,
+  });
 
   useEffect(() => {
     setStreamEvents([]);
-    if (!activeRun?.id) return;
+    if (!activeRun?.id || !isRunLive) return;
     const es = new EventSource(api.runStreamUrl(activeRun.id));
     es.addEventListener('run_event', (ev) => {
       try {
@@ -67,7 +76,9 @@ export function MilestoneStudioPage({ project }: { project: Project }) {
       }
     });
     return () => es.close();
-  }, [activeRun?.id]);
+  }, [activeRun?.id, isRunLive]);
+
+  const displayedEvents: RunEvent[] = isRunLive ? streamEvents : historicalEvents.data || streamEvents;
 
   const createMs = useMutation({
     mutationFn: () =>
@@ -108,7 +119,13 @@ export function MilestoneStudioPage({ project }: { project: Project }) {
             <h3>里程碑规划</h3>
             <p className="muted">按概念、原型、垂直切片、量产与打磨持续推进，每次里程碑自动产出可试玩构建。</p>
           </div>
-          <button className="btn primary" onClick={() => setShowNewModal(true)}>
+          <button
+            className="btn primary"
+            onClick={() => {
+              createMs.reset();
+              setShowNewModal(true);
+            }}
+          >
             <IconPlus />
             <span>发起新里程碑</span>
           </button>
@@ -169,19 +186,25 @@ export function MilestoneStudioPage({ project }: { project: Project }) {
                 type="button"
                 className="btn"
                 onClick={() =>
-                  setEditablePlan((prev) => [
-                    ...prev,
-                    {
-                      key: `task-${prev.length + 1}`,
-                      title: '新增任务',
-                      kind: 'execute',
-                      discipline: 'engine_dev',
-                      agent: activeMs.planner_agent || 'codex',
-                      instructions: '',
-                      acceptance_criteria: [],
-                      depends_on: [],
-                    },
-                  ])
+                  setEditablePlan((prev) => {
+                    let seq = prev.length + 1;
+                    while (prev.some((item) => item.key === `task-${seq}`)) {
+                      seq += 1;
+                    }
+                    return [
+                      ...prev,
+                      {
+                        key: `task-${seq}`,
+                        title: '新增任务',
+                        kind: 'execute',
+                        discipline: 'engine_dev',
+                        agent: activeMs.planner_agent || 'codex',
+                        instructions: '',
+                        acceptance_criteria: [],
+                        depends_on: [],
+                      },
+                    ];
+                  })
                 }
               >
                 <IconPlus />
@@ -208,7 +231,19 @@ export function MilestoneStudioPage({ project }: { project: Project }) {
                     type="button"
                     className="btn ghost"
                     style={{ height: 26, padding: '0 8px', fontSize: 12, color: 'var(--rose)' }}
-                    onClick={() => setEditablePlan((prev) => prev.filter((_, i) => i !== idx))}
+                    onClick={() =>
+                      setEditablePlan((prev) => {
+                        const removedKey = prev[idx]?.key;
+                        return prev
+                          .filter((_, i) => i !== idx)
+                          .map((item) => ({
+                            ...item,
+                            depends_on: removedKey
+                              ? (item.depends_on || []).filter((dep) => dep !== removedKey)
+                              : item.depends_on || [],
+                          }));
+                      })
+                    }
                     disabled={editablePlan.length <= 1}
                   >
                     移除
@@ -283,8 +318,25 @@ export function MilestoneStudioPage({ project }: { project: Project }) {
         <div className="card">
           <div className="card-head">
             <h3>任务队列与合并状态</h3>
-            <span className="dim">通过门禁后自动合入 main</span>
+            <div className="row" style={{ gap: 8 }}>
+              {milestones.data && milestones.data.length > 0 && (
+                <button
+                  type="button"
+                  className={`pill ${showAllTasks ? 'info' : ''}`}
+                  style={{ cursor: 'pointer' }}
+                  onClick={() => setSelectedMsId(showAllTasks ? milestones.data?.[0]?.id || '' : '__all__')}
+                >
+                  {showAllTasks ? '当前: 全部项目任务' : '查看全部任务（含初始化/校验）'}
+                </button>
+              )}
+              <span className="dim">通过门禁后自动合入 main</span>
+            </div>
           </div>
+          {retryTask.error && (
+            <div className="error-banner" style={{ marginBottom: 12 }}>
+              {(retryTask.error as Error).message}
+            </div>
+          )}
           <table>
             <thead>
               <tr>
@@ -334,6 +386,7 @@ export function MilestoneStudioPage({ project }: { project: Project }) {
                       <button
                         className="btn"
                         style={{ height: 28, padding: '0 10px', fontSize: 12 }}
+                        disabled={retryTask.isPending}
                         onClick={(e) => {
                           e.stopPropagation();
                           retryTask.mutate(t.id);
@@ -361,13 +414,13 @@ export function MilestoneStudioPage({ project }: { project: Project }) {
               )}
             </div>
             <div className="log-box">
-              {streamEvents.map((ev) => (
+              {displayedEvents.map((ev) => (
                 <div key={ev.id} className={`log-line ${ev.kind}`}>
                   <span className="log-tag">{ev.kind}</span>
                   <span className="log-msg">{ev.message}</span>
                 </div>
               ))}
-              {!streamEvents.length && <div className="dim">选择左侧任务查看实时 Agent 轨迹与工具调用日志...</div>}
+              {!displayedEvents.length && <div className="dim">选择左侧任务查看实时 Agent 轨迹与工具调用日志...</div>}
             </div>
           </div>
         </div>

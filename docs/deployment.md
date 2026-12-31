@@ -6,13 +6,13 @@
 2. 安装服务与 Nginx 片段：`sudo bash deploy/install-server.sh /path/to/smitharness-server`
 3. 发布官网与控制台静态包：`sudo bash deploy/publish-web.sh /path/to/repo /path/to/console-dist.tgz 3`
 4. 验证：`curl -fsS https://smitharness.agentrib.com/healthz` 返回 `{"status":"ok"}`。
-5. （可选 · Unreal 5.9 大产物外置存储）在 `/etc/smitharness/server.env` 中追加 S3/R2 兼容凭据（纯 Go SigV4 直传直下，零 VPS 磁盘/流量中转）：
-   - `SMITHARNESS_S3_ENDPOINT=https://<account>.r2.cloudflarestorage.com`
-   - `SMITHARNESS_S3_REGION=auto`
+5. （可选 · Unreal 5.9 大产物外置存储）在 `/etc/smitharness/server.env` 中追加 S3/R2 或自建 Garage 兼容凭据（纯 Go SigV4 直传直下；`deploy/nginx-smitharness.conf` 已内置 `location ^~ /smitharness-builds/` 反代 `127.0.0.1:3900`）：
+   - `SMITHARNESS_S3_ENDPOINT=http://127.0.0.1:3900`（或 Cloudflare R2 端点 `https://<account>.r2.cloudflarestorage.com`）
+   - `SMITHARNESS_S3_REGION=garage`（或 R2 `auto`）
    - `SMITHARNESS_S3_BUCKET=smitharness-builds`
    - `SMITHARNESS_S3_ACCESS_KEY_ID=...`
    - `SMITHARNESS_S3_SECRET_ACCESS_KEY=...`
-   - `SMITHARNESS_S3_PUBLIC_ENDPOINT=https://<optional-custom-download-domain>`
+   - `SMITHARNESS_S3_PUBLIC_ENDPOINT=https://smitharness.agentrib.com`（浏览器与算力节点直连访问的公开根地址）
 
 ## 2. 算力节点（Python 3.12 + 游戏引擎 + 建模工具）
 

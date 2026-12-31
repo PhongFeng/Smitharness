@@ -25,9 +25,12 @@
 # Go 控制面单元测试
 cd server && go test -v -race ./...
 
-# Python Agent 内核与假 Agent 端到端测试
+# Python Agent 内核与端到端测试
 cd agent && uv run pytest -v
 
+# Smitharness Engine 类型检查、单元测试与构建
+cd engine && pnpm typecheck && pnpm test && pnpm build
+
 # 控制台类型检查与静态构建
-cd console && npm install && npm run build
+cd console && pnpm typecheck && pnpm build
 ```

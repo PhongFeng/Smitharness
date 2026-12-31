@@ -109,6 +109,11 @@ export function EvolutionPage({
           <h3>技能优化提案与版本回滚（SKILL.md Evolution）</h3>
           <span className="pill">{proposals.data?.length || 0} 条提案</span>
         </div>
+        {decide.error && (
+          <div className="error-banner" style={{ marginBottom: 12 }}>
+            {(decide.error as Error).message}
+          </div>
+        )}
         <div className="stack">
           {proposals.data?.map((p) => (
             <div key={p.id} className="sub-card">
@@ -140,12 +145,14 @@ export function EvolutionPage({
                     <>
                       <button
                         className="btn primary"
+                        disabled={decide.isPending}
                         onClick={() => decide.mutate({ id: p.id, status: 'approved' })}
                       >
                         批准升级
                       </button>
                       <button
                         className="btn danger"
+                        disabled={decide.isPending}
                         onClick={() => decide.mutate({ id: p.id, status: 'rejected' })}
                       >
                         拒绝
@@ -155,6 +162,7 @@ export function EvolutionPage({
                   {p.status === 'approved' && (
                     <button
                       className="btn danger"
+                      disabled={decide.isPending}
                       onClick={() => decide.mutate({ id: p.id, status: 'rolled_back' })}
                     >
                       一键回滚至 v{p.from_version}

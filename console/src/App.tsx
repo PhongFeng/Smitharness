@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, getStoredToken, setStoredToken } from './api/client';
 import type { Project } from './api/types';
 import {
@@ -40,7 +40,11 @@ function parseHash(): Route {
     const sub = parts[2];
     const subTab: ProjectSubTab =
       sub === 'builds' || sub === 'docs' || sub === 'memory' ? sub : 'milestones';
-    return { scope: 'project', projectId: decodeURIComponent(parts[1]), subTab };
+    try {
+      return { scope: 'project', projectId: decodeURIComponent(parts[1]), subTab };
+    } catch {
+      return { scope: 'projects' };
+    }
   }
   return { scope: 'projects' };
 }
@@ -53,6 +57,7 @@ function toHash(route: Route): string {
 }
 
 export function App() {
+  const qc = useQueryClient();
   const [checkingAuth, setCheckingAuth] = useState(true);
   const [authenticated, setAuthenticated] = useState(false);
   const [route, setRoute] = useState<Route>(() => parseHash());
@@ -102,6 +107,7 @@ export function App() {
 
   function handleLogout() {
     setStoredToken('');
+    qc.clear();
     setAuthenticated(false);
     navigate({ scope: 'projects' });
   }
@@ -119,7 +125,6 @@ export function App() {
       <LoginPage
         onSignedIn={() => {
           setAuthenticated(true);
-          navigate({ scope: 'projects' });
         }}
       />
     );
@@ -266,6 +271,7 @@ export function App() {
           ) : route.scope === 'project' ? (
             activeProject ? (
               <ProjectWorkspace
+                key={activeProject.id}
                 project={activeProject}
                 subTab={route.subTab}
                 onBackToDirectory={() => navigate({ scope: 'projects' })}

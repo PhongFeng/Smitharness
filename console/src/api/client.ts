@@ -72,7 +72,6 @@ export const api = {
     }),
 
   listProjects: () => req<{ projects: Project[] }>('/api/v1/projects').then((r) => r.projects),
-  getProject: (id: string) => req<Project>(`/api/v1/projects/${encodeURIComponent(id)}`),
   createProject: (body: {
     slug: string;
     name: string;
@@ -124,10 +123,13 @@ export const api = {
     const q = projectId ? `?project_id=${encodeURIComponent(projectId)}` : '';
     return req<{ builds: Build[] }>(`/api/v1/builds${q}`).then((r) => r.builds);
   },
-  triggerVerify: (projectId: string, milestoneId = '') =>
+  triggerVerify: (projectId: string, milestoneId = '', targetPlatform = '') =>
     req<{ task: Task }>(`/api/v1/projects/${encodeURIComponent(projectId)}/verify`, {
       method: 'POST',
-      body: JSON.stringify({ milestone_id: milestoneId }),
+      body: JSON.stringify({
+        milestone_id: milestoneId,
+        ...(targetPlatform ? { target_platform: targetPlatform } : {}),
+      }),
     }),
   issuePlayTicket: (buildId: string) =>
     req<PlayTicket>(`/api/v1/builds/${encodeURIComponent(buildId)}/play-ticket`, { method: 'POST' }),

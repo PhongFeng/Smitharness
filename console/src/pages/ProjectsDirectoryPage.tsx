@@ -67,7 +67,13 @@ export function ProjectsDirectoryPage({ onOpenProject }: { onOpenProject: (p: Pr
           <h1>游戏项目</h1>
           <p>每款游戏拥有独立 Git 仓库与持续迭代工作区，点击项目卡片进入专属工作台。</p>
         </div>
-        <button className="btn primary" onClick={() => setShowCreate(true)}>
+        <button
+          className="btn primary"
+          onClick={() => {
+            createMut.reset();
+            setShowCreate(true);
+          }}
+        >
           <IconPlus />
           <span>新建游戏项目</span>
         </button>
@@ -76,7 +82,19 @@ export function ProjectsDirectoryPage({ onOpenProject }: { onOpenProject: (p: Pr
       {projects.data?.length ? (
         <div className="project-grid">
           {projects.data.map((p) => (
-            <div key={p.id} className="project-card" onClick={() => onOpenProject(p)}>
+            <div
+              key={p.id}
+              className="project-card"
+              role="button"
+              tabIndex={0}
+              onClick={() => onOpenProject(p)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  onOpenProject(p);
+                }
+              }}
+            >
               <div className="project-card-head">
                 <div className="project-card-title">
                   <h3>{p.name}</h3>
@@ -118,7 +136,13 @@ export function ProjectsDirectoryPage({ onOpenProject }: { onOpenProject: (p: Pr
           <p className="muted" style={{ margin: '8px 0 20px' }}>
             创建第一个游戏项目，算力节点会自动初始化独立 Git 仓库与起步模板。
           </p>
-          <button className="btn primary" onClick={() => setShowCreate(true)}>
+          <button
+            className="btn primary"
+            onClick={() => {
+              createMut.reset();
+              setShowCreate(true);
+            }}
+          >
             <IconPlus />
             <span>新建游戏项目</span>
           </button>

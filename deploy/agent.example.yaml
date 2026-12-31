@@ -39,6 +39,15 @@ github:
   ssh_key: ~/.ssh/smitharness_github
   visibility: private
 
+media:
+  music_env: ~/.smitharness/media_envs/audio-music
+  sfx_env: ~/.smitharness/media_envs/audio-sfx
+  gen3d_env: ~/.smitharness/media_envs/gen-3d
+  vendor_dir: ~/.smitharness/vendor
+  motion_library_dir: ~/.smitharness/motion_library
+  lock_file: ~/.smitharness/media.lock
+  enable_aesthetic_critic: true
+
 # Optional Unreal Engine 5.9+ node settings (SPEC-005):
 # unreal:
 #   engine_root: C:/Program Files/Epic Games/UE_5.9

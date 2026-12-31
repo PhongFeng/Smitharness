@@ -11,9 +11,9 @@
 Smitharness 是一个 **AI 原生、多模态、可进化的游戏开发 Agent 平台**，采用「轻量控制面 + 算力节点极简内核 + 确定性验证 Harness + Git 驱动演进」架构：
 
 1. **极简 AI 原生内核**：算力节点仅保留 `Observe → Plan → Act/Delegate → Verify → Reflect` 透明主循环，无硬编码游戏业务角色。
-2. **确定性工作下沉 Harness**：Git Worktree 合并队列、Blender 5.3 PBR / 骨骼 / 8 帧动作表门禁、音频响度 / 频谱图门禁、Godot 4 无头导入与测试、单线程 WebGL 导出及 Chrome 实机脚本 QA，全部由确定性代码强制执行。
-3. **四款一级子 Agent 平等协同**：**Codex CLI (`codex`)**、**Qoder CN CLI (`qoder-cn`)**、**Antigravity CLI (`antigravity` / `agy`)**、**Claude Code CLI (`claude-code` / `claude`)** 共享同一套 `smitharness-tool`、`smitharness-media` 与版本化 `skills/`。
-4. **低资源生产拓扑**：控制面（Go + PostgreSQL + Nginx）稳定运行在 `1.6 GiB RAM` 共享 VPS（Go 进程常驻内存 ~2–10 MiB）；本地 AI 多模态模型（ACE-Step 1.5、TangoFlux、mflux、Hunyuan3D-2.1-mlx）通过文件锁在算力节点以隔离临时子进程串行执行，严守 24 GB 统一内存边界。
+2. **确定性工作下沉 Harness**：Git Worktree / 持久化热缓存合并队列、Blender 5.3 PBR / 骨骼 / 8 帧动作表门禁、音频响度 / 频谱图门禁、多引擎无头校验与构建（自研 AI Native 引擎 **Smitharness Engine**、**Godot 4** 与 **Unreal Engine 5.9**）、Chrome WebGL / Semantic QA 及 UE 实机截屏录屏，全部由确定性代码强制执行。
+3. **四款一级子 Agent 平等协同**：**Codex CLI (`codex`)**、**Qoder CN CLI (`qoder-cn`)**、**Antigravity CLI (`antigravity` / `agy`)**、**Claude Code CLI (`claude-code` / `claude`)** 共享同一套 `smitharness-tool`、`smitharness-media`、按需 MCP（Blender MCP / UE 5.9 官方 MCP）与版本化 `skills/`。
+4. **低资源生产拓扑**：控制面（Go + PostgreSQL + Nginx + 自建低内存 Garage S3）稳定运行在 `1.6 GiB RAM` 共享 VPS（Go 进程常驻内存 ~2–12 MiB，大产物经纯 Go SigV4 预签名直传直下）；本地 AI 多模态模型（ACE-Step 1.5、TangoFlux、mflux、Hunyuan3D-2.1-mlx）通过文件锁在算力节点以隔离临时子进程串行执行，严守 24 GB 统一内存边界。
 
 ---
 
@@ -55,13 +55,13 @@ C4Container
         Container(console, "研发控制台 SPA", "Vite + React + TypeScript", "/console/ 登录鉴权、项目管理、里程碑工作台、试玩与进化面板")
         Container(server, "Control Plane Server", "Go 1.22+ 单二进制", "纯函数状态机、任务租约调度、REST/SSE API、Artifact 存储与 /play/{ticket}/ ZipFS 分发")
         ContainerDb(pg, "PostgreSQL", "PostgreSQL 16", "持久化节点、项目、里程碑、任务、运行轨迹、构建评分卡、经验与技能提案")
-        ContainerDb(disk, "Artifact 对象目录", "Local Disk", "按 SHA-256 索引存储 WebGL 构建包 ZIP、3D 四视图、8 帧动作表、音频与频谱图")
+        ContainerDb(disk, "Artifact 对象目录 + Garage S3", "Local Disk + Garage v2.6", "按 SHA-256 索引存储 WebGL 构建包 ZIP 与多模态预览；大体积 UE 原生构建经 Garage S3 (/smitharness-builds/) 预签名直传直下")
     }
 
     System_Boundary(node, "算力节点 (Apple Silicon macOS · 24 GB Unified RAM)") {
         Container(agent, "Smitharness Agent Daemon", "Python 3.12 (LaunchAgent)", "心跳上报、任务认领、Observe-Plan-Act-Verify-Reflect 循环与 Git 合并队列")
         Container(worktrees, "游戏仓库与隔离 Worktree", "Git Repos + Worktrees", "每款游戏独立仓库（docs/ art/ audio/ ui/ game/ .smitharness/）")
-        Container(tools, "确定性引擎与验证工具链", "Godot 4.8 / Blender 5.3 / Chrome / MCP", "无头导入测试、单线程 WebGL 导出、PBR/8 帧表渲染、Chrome WebGL QA")
+        Container(tools, "确定性多引擎与验证工具链", "Smitharness Engine / Godot 4 / UE 5.9 / Blender 5.3 / Chrome / MCP", "EngineAdapter 抽象：TS 无头仿真与打包、Godot WebGL、UE 5.9 UBT/RunUAT/官方 MCP、PBR/8 帧表与自动化 QA")
         Container(media, "本地隔离 AI 多模态引擎", "3 个独立 uv venv + media.lock", "ACE-Step 1.5 (BGM) / TangoFlux 515M (SFX) / mflux + Hunyuan3D-2.1-mlx (3D PBR) / BVH 动作库")
         Container(clis, "一级子 Agent CLI 池", "codex / qoder-cn / agy / claude", "沙箱隔离执行具体学科任务，共享 smitharness-tool 与 smitharness-media")
     }
@@ -293,7 +293,7 @@ sequenceDiagram
 
 | 维度 | 设计约束与实现机制 |
 | :--- | :--- |
-| **零公开运行态数据** | 官网 `/` 纯静态；`/console/` 未登录直接展示登录页；除 `/healthz` 外所有 `/api/v1/*` 强制 Operator/Node Bearer 常量时间校验；`/play/{ticket}/` 使用限时签名令牌与防路径穿越 ZipFS。 |
+| **零公开运行态数据** | 官网 `/` 纯静态；`/console/` 未登录直接展示登录页；除 `/healthz` 外所有 `/api/v1/*` 强制 Operator/Node Bearer 常量时间校验；`/play/{ticket}/` 使用限时签名令牌、不透明源沙箱 CSP（无 `allow-same-origin`）与防路径穿越 ZipFS；本地/外置构建下载使用 HMAC 限时签名或 S3 SigV4 预签名 URL。 |
 | **凭证脱敏与代理兼容** | `sanitized_env()` 在派生任何第三方 CLI 或媒体子进程前剥离全部 `SMITHARNESS_*` 密钥，同时继承系统代理并将 `localhost/127.0.0.1` 加入 `NO_PROXY` 保障本地 Blender MCP 直连。 |
 | **共享 1.6 GiB VPS 约束** | Go 控制面单二进制 + `pgxpool` 轻量连接池，不加载任何重型运行库或常驻解压缓存；WebGL 试玩包按需从 ZIP 流式读取。 |
 | **算力节点 24 GB 内存保护** | 所有本地 AI 多模态模型运行在 3 个隔离 `uv` 虚拟环境的**临时子进程**中，通过 `~/.smitharness/media.lock` 文件锁强制串行，推理结束即彻底释放显存与统一内存，不与 Godot / Blender / Chrome 或同机其他应用冲突。 |

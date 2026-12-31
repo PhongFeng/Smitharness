@@ -34,6 +34,7 @@ export function NodePage() {
         <button
           className="btn primary"
           onClick={() => {
+            regMut.reset();
             setNewToken('');
             setShowRegister(true);
           }}
@@ -55,9 +56,11 @@ export function NodePage() {
                     <span className="dot" />
                     {n.online ? '在线' : '离线'}
                   </span>
-                  <span className="pill info mono">
-                    {n.capabilities.os}/{n.capabilities.arch}
-                  </span>
+                  {(n.capabilities.os || n.capabilities.arch) && (
+                    <span className="pill info mono">
+                      {[n.capabilities.os, n.capabilities.arch].filter(Boolean).join('/')}
+                    </span>
+                  )}
                   {n.capabilities.brain_provider && (
                     <span className="pill mono">Brain: {n.capabilities.brain_provider}</span>
                   )}

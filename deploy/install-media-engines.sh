@@ -43,10 +43,13 @@ uv pip install --python "$ENVS_DIR/gen-3d/bin/python" \
   mlx-arsenal scikit-image PyMCubes xatlas pymeshlab omegaconf rembg onnxruntime \
   diffusers einops accelerate torchvision opencv-python fast-simplification
 if [ ! -d "$VENDOR_DIR/Hunyuan3D-2.1-mlx" ]; then
-  curl -fSL --retry 3 https://api.github.com/repos/dgrauet/Hunyuan3D-2.1-mlx/zipball -o /tmp/hy3d.zip
-  mkdir -p /tmp/hy3d-extract && unzip -q /tmp/hy3d.zip -d /tmp/hy3d-extract
-  mv /tmp/hy3d-extract/* "$VENDOR_DIR/Hunyuan3D-2.1-mlx"
-  rm -rf /tmp/hy3d.zip /tmp/hy3d-extract
+  HY3D_TMP="$(mktemp -d "${TMPDIR:-/tmp}/sh-hy3d.XXXXXX")"
+  trap 'rm -rf "$HY3D_TMP"' EXIT
+  curl -fSL --retry 3 https://api.github.com/repos/dgrauet/Hunyuan3D-2.1-mlx/zipball -o "$HY3D_TMP/hy3d.zip"
+  mkdir -p "$HY3D_TMP/extract" && unzip -q "$HY3D_TMP/hy3d.zip" -d "$HY3D_TMP/extract"
+  mv "$HY3D_TMP/extract"/* "$VENDOR_DIR/Hunyuan3D-2.1-mlx"
+  rm -rf "$HY3D_TMP"
+  trap - EXIT
 fi
 
 echo "=== 5/5 Build local Humanoid Motion Capture BVH Library ==="

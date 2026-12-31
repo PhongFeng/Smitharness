@@ -1,6 +1,6 @@
 # Smitharness 数据模型与 ER 图（PostgreSQL）
 
-> 本文档严格对应 `server/internal/store/migrations/0001_init.sql` 与 `0002_project_visibility.sql`，定义控制面全部持久化实体、关系约束、关键索引及 JSONB 契约。
+> 本文档严格对应 `server/internal/store/migrations/0001_init.sql` 至 `0004_object_storage_and_platform_routing.sql`，定义控制面全部持久化实体、关系约束、关键索引及 JSONB 契约。
 
 ---
 
@@ -24,6 +24,9 @@ erDiagram
         text description
         text repo_url "GitHub 远端地址"
         text repo_visibility "private | public (0002迁移)"
+        text engine "godot | smitharness | unreal (0003迁移)"
+        jsonb engine_config "引擎空间/特性配置，如 {space: '2d'|'2.5d'|'3d'} (0003迁移)"
+        jsonb target_platforms "目标平台列表，如 ['web'] 或 ['win64','macos'] (0003迁移)"
         text default_branch "默认 main"
         text phase "concept|prototype|vertical_slice|production|polish|live"
         text main_sha "最新主干 commit SHA"
@@ -56,8 +59,9 @@ erDiagram
         integer sequence "DAG 展示顺序; 998=按需verify"
         text title
         text kind "bootstrap|plan|execute|verify|reflect"
-        text discipline "product|tech|blender_3d|audio|ui|godot_dev|qa"
+        text discipline "product|tech|blender_3d|audio|ui|engine_dev|godot_dev|qa"
         text agent "codex|qoder-cn|antigravity|claude-code"
+        text required_platform "可选原生平台路由约束，如 macos|win64|linux|android|ios (0004迁移)"
         text instructions
         jsonb acceptance_criteria "string[]"
         jsonb depends_on "task_id[]"
@@ -118,6 +122,9 @@ erDiagram
         bigint size_bytes
         text sha256
         text rel_path "服务器磁盘相对路径(不对外返回)"
+        text storage_backend "local | s3 (0004迁移)"
+        text external_key "S3/Garage 对象键 (0004迁移)"
+        text external_url "外置对象只读地址 (0004迁移)"
         timestamptz created_at
     }
 
@@ -128,6 +135,7 @@ erDiagram
         text run_id FK "ON DELETE SET NULL"
         text git_sha
         text web_artifact_id FK "ON DELETE SET NULL"
+        jsonb deliverables "多平台原生构建交付物列表 (0003迁移)"
         jsonb scorecard "工程5维(100分) + aesthetic_review"
         jsonb previews "截屏/四视图/8帧表/音频/频谱索引"
         double overall_score
@@ -272,6 +280,6 @@ erDiagram
 
 ## 4. 数据库迁移规范
 
-1. 所有表结构演进均以顺序递增 SQL 文件置于 `server/internal/store/migrations/`（如 `0001_init.sql`、`0002_project_visibility.sql`），服务启动时自动按 `schema_migrations` 版本幂等执行。
+1. 所有表结构演进均以顺序递增 SQL 文件置于 `server/internal/store/migrations/`（`0001_init.sql`、`0002_project_visibility.sql`、`0003_multi_engine.sql`、`0004_object_storage_and_platform_routing.sql`），服务启动时自动按 `schema_migrations` 版本幂等执行。
 2. 禁止在生产环境中直接修改历史迁移脚本；新增列必须提供安全默认值（`NOT NULL DEFAULT ...`）或可空声明，保证滚动升级零中断。
 3. 所有状态枚举变更必须同步更新 `server/internal/domain/models.go`、`server/internal/statemachine/transitions.go` 及对应单元测试。
