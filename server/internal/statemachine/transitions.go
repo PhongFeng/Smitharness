@@ -13,6 +13,7 @@ var taskTransitions = map[domain.TaskStatus]map[domain.TaskStatus]bool{
 	},
 	domain.TaskQueued: {
 		domain.TaskClaimed:   true,
+		domain.TaskRunning:   true, // atomic ClaimNextTask transition
 		domain.TaskCancelled: true,
 	},
 	domain.TaskClaimed: {

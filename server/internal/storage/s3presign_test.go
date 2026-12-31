@@ -153,3 +153,32 @@ func TestMultipartLifecycleAgainstMockS3(t *testing.T) {
 		t.Fatalf("unexpected mock s3 state: completed=%v aborted=%v parts=%v", completed, aborted, uploadedParts)
 	}
 }
+
+func TestCompleteMultipartDetectsHTTP200XMLErrorAndInvalidParts(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = io.WriteString(w, `<?xml version="1.0" encoding="UTF-8"?><Error><Code>InternalError</Code><Message>assembly failed</Message></Error>`)
+	}))
+	defer srv.Close()
+
+	p, err := NewS3Presigner(S3Config{
+		Endpoint:        srv.URL,
+		Region:          "auto",
+		Bucket:          "builds",
+		AccessKeyID:     "key",
+		SecretAccessKey: "secret",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	if err := p.CompleteMultipartUpload(ctx, "k", "u1", []CompletedPart{{PartNumber: 1, ETag: `"a"`}, {PartNumber: 1, ETag: `"b"`}}); err == nil {
+		t.Fatalf("expected duplicate part error")
+	}
+	if err := p.CompleteMultipartUpload(ctx, "k", "u1", []CompletedPart{{PartNumber: 1, ETag: `""`}}); err == nil {
+		t.Fatalf("expected empty etag error")
+	}
+	if err := p.CompleteMultipartUpload(ctx, "k", "u1", []CompletedPart{{PartNumber: 1, ETag: `"abc"`}}); err == nil || !strings.Contains(err.Error(), "InternalError") {
+		t.Fatalf("expected XML <Error> detection on HTTP 200, got: %v", err)
+	}
+}

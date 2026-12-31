@@ -51,9 +51,10 @@ type CompletedPart struct {
 
 // S3Presigner performs pure-stdlib AWS SigV4 presigning and multipart orchestration.
 type S3Presigner struct {
-	cfg    S3Config
-	client *http.Client
-	nowFn  func() time.Time
+	cfg            S3Config
+	client         *http.Client
+	completeClient *http.Client
+	nowFn          func() time.Time
 }
 
 func NewS3Presigner(cfg S3Config) (*S3Presigner, error) {
@@ -69,9 +70,10 @@ func NewS3Presigner(cfg S3Config) (*S3Presigner, error) {
 		cfg.PublicEndpoint = cfg.Endpoint
 	}
 	return &S3Presigner{
-		cfg:    cfg,
-		client: &http.Client{Timeout: 30 * time.Second},
-		nowFn:  func() time.Time { return time.Now().UTC() },
+		cfg:            cfg,
+		client:         &http.Client{Timeout: 30 * time.Second},
+		completeClient: &http.Client{Timeout: 3 * time.Minute},
+		nowFn:          func() time.Time { return time.Now().UTC() },
 	}, nil
 }
 
@@ -151,12 +153,20 @@ func (p *S3Presigner) CompleteMultipartUpload(ctx context.Context, objectKey, up
 		Parts   []xmlPart `xml:"Part"`
 	}
 	xp := xmlPayload{Parts: make([]xmlPart, 0, len(sorted))}
+	seenParts := make(map[int]struct{}, len(sorted))
 	for _, pt := range sorted {
-		etag := strings.TrimSpace(pt.ETag)
-		if !strings.HasPrefix(etag, `"`) {
-			etag = `"` + strings.Trim(etag, `"`) + `"`
+		if pt.PartNumber < 1 || pt.PartNumber > MaxMultipartParts {
+			return fmt.Errorf("invalid part number %d", pt.PartNumber)
 		}
-		xp.Parts = append(xp.Parts, xmlPart{PartNumber: pt.PartNumber, ETag: etag})
+		if _, dup := seenParts[pt.PartNumber]; dup {
+			return fmt.Errorf("duplicate part number %d", pt.PartNumber)
+		}
+		seenParts[pt.PartNumber] = struct{}{}
+		rawETag := strings.Trim(strings.TrimSpace(pt.ETag), `"`)
+		if rawETag == "" {
+			return fmt.Errorf("empty etag for part %d", pt.PartNumber)
+		}
+		xp.Parts = append(xp.Parts, xmlPart{PartNumber: pt.PartNumber, ETag: `"` + rawETag + `"`})
 	}
 	payloadBytes, err := xml.Marshal(xp)
 	if err != nil {
@@ -169,7 +179,7 @@ func (p *S3Presigner) CompleteMultipartUpload(ctx context.Context, objectKey, up
 	if err != nil {
 		return err
 	}
-	resp, err := p.client.Do(req)
+	resp, err := p.completeClient.Do(req)
 	if err != nil {
 		return fmt.Errorf("s3 complete multipart upload: %w", err)
 	}
@@ -177,6 +187,15 @@ func (p *S3Presigner) CompleteMultipartUpload(ctx context.Context, objectKey, up
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return fmt.Errorf("s3 complete multipart upload failed (%d): %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	}
+	// Per S3 spec, CompleteMultipartUpload may return HTTP 200 with an XML <Error> body.
+	var s3Err struct {
+		XMLName xml.Name `xml:"Error"`
+		Code    string   `xml:"Code"`
+		Message string   `xml:"Message"`
+	}
+	if err := xml.Unmarshal(body, &s3Err); err == nil && s3Err.XMLName.Local == "Error" {
+		return fmt.Errorf("s3 complete multipart upload error (%s): %s", s3Err.Code, s3Err.Message)
 	}
 	return nil
 }
@@ -198,12 +217,16 @@ func (p *S3Presigner) AbortMultipartUpload(ctx context.Context, objectKey, uploa
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
 		return fmt.Errorf("s3 abort multipart failed (%d): %s", resp.StatusCode, strings.TrimSpace(string(body)))
 	}
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4<<10))
 	return nil
 }
 
 func (p *S3Presigner) presignURL(method, baseEndpoint, objectKey string, extraQuery url.Values, ttl time.Duration) (string, error) {
 	if ttl <= 0 {
 		ttl = 15 * time.Minute
+	}
+	if ttl < time.Second {
+		ttl = time.Second
 	}
 	if ttl > 7*24*time.Hour {
 		ttl = 7 * 24 * time.Hour
@@ -212,6 +235,7 @@ func (p *S3Presigner) presignURL(method, baseEndpoint, objectKey string, extraQu
 	if err != nil {
 		return "", fmt.Errorf("parse s3 endpoint: %w", err)
 	}
+	host := strings.ToLower(u.Host)
 	canonURI := buildCanonicalURI(u.Path, p.cfg.Bucket, objectKey)
 	now := p.nowFn().UTC()
 	amzDate := now.Format("20060102T150405Z")
@@ -231,7 +255,7 @@ func (p *S3Presigner) presignURL(method, baseEndpoint, objectKey string, extraQu
 	q.Set("X-Amz-SignedHeaders", "host")
 
 	canonQuery := canonicalQueryString(q)
-	canonHeaders := fmt.Sprintf("host:%s\n", u.Host)
+	canonHeaders := fmt.Sprintf("host:%s\n", host)
 	canonReq := strings.Join([]string{
 		method,
 		canonURI,
@@ -242,7 +266,7 @@ func (p *S3Presigner) presignURL(method, baseEndpoint, objectKey string, extraQu
 	}, "\n")
 
 	sig := p.signString(dateStamp, amzDate, scope, canonReq)
-	return fmt.Sprintf("%s://%s%s?%s&X-Amz-Signature=%s", u.Scheme, u.Host, canonURI, canonQuery, sig), nil
+	return fmt.Sprintf("%s://%s%s?%s&X-Amz-Signature=%s", u.Scheme, host, canonURI, canonQuery, sig), nil
 }
 
 func (p *S3Presigner) newSignedRequest(
@@ -256,9 +280,10 @@ func (p *S3Presigner) newSignedRequest(
 	if err != nil {
 		return nil, fmt.Errorf("parse s3 endpoint: %w", err)
 	}
+	host := strings.ToLower(u.Host)
 	canonURI := buildCanonicalURI(u.Path, p.cfg.Bucket, objectKey)
 	canonQuery := canonicalQueryString(query)
-	fullURL := fmt.Sprintf("%s://%s%s", u.Scheme, u.Host, canonURI)
+	fullURL := fmt.Sprintf("%s://%s%s", u.Scheme, host, canonURI)
 	if canonQuery != "" {
 		fullURL += "?" + canonQuery
 	}
@@ -280,7 +305,7 @@ func (p *S3Presigner) newSignedRequest(
 	dateStamp := now.Format("20060102")
 	scope := fmt.Sprintf("%s/%s/s3/aws4_request", dateStamp, p.cfg.Region)
 
-	req.Header.Set("Host", u.Host)
+	req.Header.Set("Host", host)
 	req.Header.Set("X-Amz-Date", amzDate)
 	req.Header.Set("X-Amz-Content-Sha256", payloadHash)
 	if contentType != "" {
@@ -288,7 +313,7 @@ func (p *S3Presigner) newSignedRequest(
 	}
 
 	signedHeaders := "host;x-amz-content-sha256;x-amz-date"
-	canonHeaders := fmt.Sprintf("host:%s\nx-amz-content-sha256:%s\nx-amz-date:%s\n", u.Host, payloadHash, amzDate)
+	canonHeaders := fmt.Sprintf("host:%s\nx-amz-content-sha256:%s\nx-amz-date:%s\n", host, payloadHash, amzDate)
 	canonReq := strings.Join([]string{
 		method,
 		canonURI,
@@ -391,6 +416,8 @@ func awsPercentEncode(s string) string {
 
 func sanitizeFilename(name string) string {
 	name = strings.ReplaceAll(name, `"`, "")
+	name = strings.ReplaceAll(name, `\`, "")
+	name = strings.ReplaceAll(name, ";", "")
 	name = strings.ReplaceAll(name, "\r", "")
 	name = strings.ReplaceAll(name, "\n", "")
 	return strings.TrimSpace(name)

@@ -1,6 +1,8 @@
 package httpapi
 
 import (
+	"context"
+	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -10,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -23,7 +26,10 @@ import (
 	"github.com/PhongFeng/Smitharness/server/internal/store"
 )
 
-const MaxArtifactBytes = 128 << 20 // 128 MiB local VPS upload cap (larger native builds use S3/R2 presigned direct upload)
+const (
+	MaxArtifactBytes  = 128 << 20 // 128 MiB local VPS upload cap (larger native builds use S3/R2 presigned direct upload)
+	maxPendingUploads = 1024
+)
 
 type Config struct {
 	OperatorToken string
@@ -33,6 +39,7 @@ type Config struct {
 }
 
 type pendingUpload struct {
+	NodeID     string
 	RunID      string
 	ProjectID  string
 	Kind       string
@@ -103,7 +110,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/v1/builds/{id}/deliverables/{idx}/download-url", s.requireOperator(s.handleDeliverableDownloadURL))
 	s.mux.HandleFunc("POST /api/v1/builds/{id}/feedback", s.requireOperator(s.handleSubmitFeedback))
 
-	s.mux.HandleFunc("GET /api/v1/artifacts/{id}/content", s.requireOperatorQueryAllowed(s.handleArtifactContent))
+	s.mux.HandleFunc("GET /api/v1/artifacts/{id}/content", s.requireArtifactAccess(s.handleArtifactContent))
 
 	s.mux.HandleFunc("GET /api/v1/evolution/lessons", s.requireOperator(s.handleListLessons))
 	s.mux.HandleFunc("GET /api/v1/evolution/proposals", s.requireOperator(s.handleListProposals))
@@ -167,6 +174,49 @@ func (s *Server) requireOperatorQueryAllowed(next http.HandlerFunc) http.Handler
 	}
 }
 
+func (s *Server) signArtifactToken(artID string, exp int64, download bool) string {
+	mac := hmac.New(sha256.New, []byte(s.cfg.OperatorToken))
+	dl := "0"
+	if download {
+		dl = "1"
+	}
+	_, _ = fmt.Fprintf(mac, "artifact:%s:%d:%s", artID, exp, dl)
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
+func (s *Server) validArtifactSignature(artID, expStr, sig string, download bool) bool {
+	if s.cfg.OperatorToken == "" || artID == "" || expStr == "" || sig == "" {
+		return false
+	}
+	exp, err := strconv.ParseInt(expStr, 10, 64)
+	if err != nil || time.Now().UTC().Unix() > exp {
+		return false
+	}
+	want := s.signArtifactToken(artID, exp, download)
+	return subtle.ConstantTimeCompare([]byte(sig), []byte(want)) == 1
+}
+
+func (s *Server) requireArtifactAccess(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if s.validOperatorToken(bearerToken(r)) {
+			next(w, r)
+			return
+		}
+		q := r.URL.Query()
+		artID := r.PathValue("id")
+		dl := q.Get("download") == "1"
+		if s.validArtifactSignature(artID, strings.TrimSpace(q.Get("exp")), strings.TrimSpace(q.Get("sig")), dl) {
+			next(w, r)
+			return
+		}
+		if s.validOperatorToken(strings.TrimSpace(q.Get("token"))) {
+			next(w, r)
+			return
+		}
+		writeErr(w, http.StatusUnauthorized, "operator authentication required")
+	}
+}
+
 type nodeHandler func(w http.ResponseWriter, r *http.Request, node domain.Node)
 
 func (s *Server) requireNode(next nodeHandler) http.HandlerFunc {
@@ -189,7 +239,7 @@ func (s *Server) requireNode(next nodeHandler) http.HandlerFunc {
 
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	if err := s.store.Ping(r.Context()); err != nil {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"status": "degraded", "error": err.Error()})
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"status": "degraded", "error": "database unavailable"})
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
@@ -434,7 +484,11 @@ func (s *Server) handleListRunEvents(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleStreamRunEvents(w http.ResponseWriter, r *http.Request) {
 	runID := r.PathValue("id")
-	afterID, _ := strconv.ParseInt(r.URL.Query().Get("after_id"), 10, 64)
+	afterStr := strings.TrimSpace(r.URL.Query().Get("after_id"))
+	if afterStr == "" {
+		afterStr = strings.TrimSpace(r.Header.Get("Last-Event-ID"))
+	}
+	afterID, _ := strconv.ParseInt(afterStr, 10, 64)
 
 	flusher, ok := w.(http.Flusher)
 	if !ok {
@@ -449,9 +503,12 @@ func (s *Server) handleStreamRunEvents(w http.ResponseWriter, r *http.Request) {
 	subCh, cancel := s.store.SubscribeRun(runID)
 	defer cancel()
 
-	// Replay backlog first
-	history, err := s.store.ListRunEvents(r.Context(), runID, afterID)
-	if err == nil {
+	// Replay full backlog in paginated 500-event batches so large traces never lose events.
+	for {
+		history, err := s.store.ListRunEvents(r.Context(), runID, afterID)
+		if err != nil {
+			break
+		}
 		for _, ev := range history {
 			if ev.ID > afterID {
 				afterID = ev.ID
@@ -459,6 +516,20 @@ func (s *Server) handleStreamRunEvents(w http.ResponseWriter, r *http.Request) {
 			sendSSE(w, ev)
 		}
 		flusher.Flush()
+		if len(history) < 500 {
+			break
+		}
+	}
+
+	isTerminal := func() bool {
+		st, err := s.store.GetRunStatus(r.Context(), runID)
+		if err != nil {
+			return false
+		}
+		return st != domain.RunRunning
+	}
+	if isTerminal() {
+		return
 	}
 
 	ticker := time.NewTicker(15 * time.Second)
@@ -475,6 +546,19 @@ func (s *Server) handleStreamRunEvents(w http.ResponseWriter, r *http.Request) {
 			sendSSE(w, ev)
 			flusher.Flush()
 		case <-ticker.C:
+			if isTerminal() {
+				// Drain any final events written just before completion.
+				if tail, err := s.store.ListRunEvents(r.Context(), runID, afterID); err == nil {
+					for _, ev := range tail {
+						if ev.ID > afterID {
+							afterID = ev.ID
+							sendSSE(w, ev)
+						}
+					}
+					flusher.Flush()
+				}
+				return
+			}
 			_, _ = io.WriteString(w, ": ping\n\n")
 			flusher.Flush()
 		}
@@ -616,8 +700,10 @@ func (s *Server) handleDeliverableDownloadURL(w http.ResponseWriter, r *http.Req
 			})
 			return
 		}
+		exp := expiresAt.Unix()
+		sig := s.signArtifactToken(art.ID, exp, true)
 		writeJSON(w, http.StatusOK, map[string]any{
-			"url":        fmt.Sprintf("/api/v1/artifacts/%s/content", art.ID),
+			"url":        fmt.Sprintf("/api/v1/artifacts/%s/content?download=1&exp=%d&sig=%s", art.ID, exp, sig),
 			"filename":   art.Filename,
 			"platform":   del.Platform,
 			"size_bytes": art.SizeBytes,
@@ -627,6 +713,10 @@ func (s *Server) handleDeliverableDownloadURL(w http.ResponseWriter, r *http.Req
 		return
 	}
 	if del.URL != "" {
+		if !isSafeExternalURL(del.URL) {
+			writeErr(w, http.StatusBadRequest, "deliverable URL uses unsupported scheme")
+			return
+		}
 		writeJSON(w, http.StatusOK, map[string]any{
 			"url":        del.URL,
 			"filename":   del.Label,
@@ -655,7 +745,8 @@ func (s *Server) handleArtifactContent(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusServiceUnavailable, "object storage not configured")
 			return
 		}
-		inline := strings.HasPrefix(art.MediaType, "image/") || strings.HasPrefix(art.MediaType, "video/") || strings.HasPrefix(art.MediaType, "audio/")
+		forceDownload := r.URL.Query().Get("download") == "1"
+		inline := !forceDownload && isSafeInlineMediaType(art.MediaType)
 		dlURL, err := s.cfg.S3.PresignGetObject(art.ObjectKey, art.Filename, inline, 15*time.Minute)
 		if err != nil {
 			writeErr(w, http.StatusInternalServerError, err.Error())
@@ -664,17 +755,27 @@ func (s *Server) handleArtifactContent(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, dlURL, http.StatusTemporaryRedirect)
 		return
 	}
-	fullPath := filepath.Join(s.cfg.ArtifactDir, filepath.FromSlash(art.RelPath))
+	fullPath, err := safePathWithin(s.cfg.ArtifactDir, filepath.Join(s.cfg.ArtifactDir, filepath.FromSlash(art.RelPath)))
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid artifact path")
+		return
+	}
 	f, err := os.Open(fullPath)
 	if err != nil {
 		writeErr(w, http.StatusNotFound, "artifact file missing")
 		return
 	}
 	defer f.Close()
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
+	w.Header().Set("Referrer-Policy", "no-referrer")
 	if art.MediaType != "" {
 		w.Header().Set("Content-Type", art.MediaType)
 	}
-	w.Header().Set("Content-Disposition", fmt.Sprintf(`inline; filename=%q`, filepath.Base(art.Filename)))
+	disp := "attachment"
+	if r.URL.Query().Get("download") != "1" && isSafeInlineMediaType(art.MediaType) {
+		disp = "inline"
+	}
+	w.Header().Set("Content-Disposition", fmt.Sprintf(`%s; filename=%q`, disp, filepath.Base(art.Filename)))
 	http.ServeContent(w, r, art.Filename, art.CreatedAt, f)
 }
 
@@ -695,6 +796,11 @@ func (s *Server) handleListLessons(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleListProposals(w http.ResponseWriter, r *http.Request) {
 	projectID := strings.TrimSpace(r.URL.Query().Get("project_id"))
+	if projectID != "" {
+		if proj, err := s.store.GetProject(r.Context(), projectID); err == nil {
+			projectID = proj.ID
+		}
+	}
 	props, err := s.store.ListEvolutionProposals(r.Context(), projectID)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
@@ -763,7 +869,29 @@ func (s *Server) handleNodeClaim(w http.ResponseWriter, r *http.Request, node do
 	writeJSON(w, http.StatusOK, job)
 }
 
-func (s *Server) handleNodeEvent(w http.ResponseWriter, r *http.Request, _ domain.Node) {
+func (s *Server) requireOwnedRun(w http.ResponseWriter, r *http.Request, node domain.Node) (string, string, bool) {
+	runID := strings.TrimSpace(r.PathValue("id"))
+	if runID == "" || strings.ContainsAny(runID, `/\`) || strings.Contains(runID, "..") {
+		writeErr(w, http.StatusBadRequest, "invalid run id")
+		return "", "", false
+	}
+	projectID, _, err := s.store.GetRunOwnership(r.Context(), runID, node.ID)
+	if errors.Is(err, store.ErrNotFound) {
+		writeErr(w, http.StatusForbidden, "run not found or not owned by node")
+		return "", "", false
+	}
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return "", "", false
+	}
+	return runID, projectID, true
+}
+
+func (s *Server) handleNodeEvent(w http.ResponseWriter, r *http.Request, node domain.Node) {
+	runID, _, ok := s.requireOwnedRun(w, r, node)
+	if !ok {
+		return
+	}
 	var body struct {
 		Kind    string          `json:"kind"`
 		Message string          `json:"message"`
@@ -776,7 +904,7 @@ func (s *Server) handleNodeEvent(w http.ResponseWriter, r *http.Request, _ domai
 	if body.Kind == "" {
 		body.Kind = "agent"
 	}
-	ev, err := s.store.AppendRunEvent(r.Context(), r.PathValue("id"), body.Kind, body.Message, body.Data)
+	ev, err := s.store.AppendRunEvent(r.Context(), runID, body.Kind, body.Message, body.Data)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
@@ -784,27 +912,34 @@ func (s *Server) handleNodeEvent(w http.ResponseWriter, r *http.Request, _ domai
 	writeJSON(w, http.StatusCreated, ev)
 }
 
-func (s *Server) handleNodeUploadArtifact(w http.ResponseWriter, r *http.Request, _ domain.Node) {
-	runID := r.PathValue("id")
-	projectID := strings.TrimSpace(r.URL.Query().Get("project_id"))
+func (s *Server) handleNodeUploadArtifact(w http.ResponseWriter, r *http.Request, node domain.Node) {
+	runID, projectID, ok := s.requireOwnedRun(w, r, node)
+	if !ok {
+		return
+	}
 	kind := strings.TrimSpace(r.URL.Query().Get("kind"))
-	filename := filepath.Base(strings.TrimSpace(r.URL.Query().Get("filename")))
+	filename := sanitizeArtifactFilename(r.URL.Query().Get("filename"))
 	mediaType := strings.TrimSpace(r.URL.Query().Get("media_type"))
 	expectedSHA := strings.TrimSpace(r.URL.Query().Get("sha256"))
 
-	if projectID == "" || kind == "" || filename == "" || filename == "." || filename == "/" {
-		writeErr(w, http.StatusBadRequest, "project_id, kind, and filename query params are required")
+	if kind == "" || filename == "" {
+		writeErr(w, http.StatusBadRequest, "kind and valid filename query params are required")
 		return
 	}
 	if mediaType == "" {
 		mediaType = "application/octet-stream"
 	}
-	if err := os.MkdirAll(filepath.Join(s.cfg.ArtifactDir, projectID), 0o700); err != nil {
+	projDir, err := safePathWithin(s.cfg.ArtifactDir, filepath.Join(s.cfg.ArtifactDir, projectID))
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid project storage path")
+		return
+	}
+	if err := os.MkdirAll(projDir, 0o700); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 
-	tmp, err := os.CreateTemp(filepath.Join(s.cfg.ArtifactDir, projectID), "upload-*.tmp")
+	tmp, err := os.CreateTemp(projDir, "upload-*.tmp")
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
@@ -835,7 +970,11 @@ func (s *Server) handleNodeUploadArtifact(w http.ResponseWriter, r *http.Request
 	}
 
 	relPath := filepath.ToSlash(filepath.Join(projectID, fmt.Sprintf("%s_%s_%s", runID, actualSHA[:12], filename)))
-	finalPath := filepath.Join(s.cfg.ArtifactDir, filepath.FromSlash(relPath))
+	finalPath, err := safePathWithin(s.cfg.ArtifactDir, filepath.Join(s.cfg.ArtifactDir, filepath.FromSlash(relPath)))
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid artifact destination path")
+		return
+	}
 	if err := os.Rename(tmpPath, finalPath); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
@@ -861,12 +1000,15 @@ func (s *Server) handleNodeUploadArtifact(w http.ResponseWriter, r *http.Request
 	writeJSON(w, http.StatusCreated, art)
 }
 
-func (s *Server) handleNodePresignArtifact(w http.ResponseWriter, r *http.Request, _ domain.Node) {
+func (s *Server) handleNodePresignArtifact(w http.ResponseWriter, r *http.Request, node domain.Node) {
 	if s.cfg.S3 == nil {
 		writeErr(w, http.StatusServiceUnavailable, "object storage not configured for large native builds")
 		return
 	}
-	runID := r.PathValue("id")
+	runID, projectID, ok := s.requireOwnedRun(w, r, node)
+	if !ok {
+		return
+	}
 	var body struct {
 		ProjectID     string `json:"project_id"`
 		Kind          string `json:"kind"`
@@ -880,9 +1022,9 @@ func (s *Server) handleNodePresignArtifact(w http.ResponseWriter, r *http.Reques
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	filename := filepath.Base(strings.TrimSpace(body.Filename))
-	if body.ProjectID == "" || body.Kind == "" || filename == "" || filename == "." || filename == "/" {
-		writeErr(w, http.StatusBadRequest, "project_id, kind, and filename are required")
+	filename := sanitizeArtifactFilename(body.Filename)
+	if body.Kind == "" || filename == "" {
+		writeErr(w, http.StatusBadRequest, "kind and valid filename are required")
 		return
 	}
 	if body.SizeBytes <= 0 || body.SizeBytes > storage.MaxExternalBytes {
@@ -901,13 +1043,11 @@ func (s *Server) handleNodePresignArtifact(w http.ResponseWriter, r *http.Reques
 	tokBytes := make([]byte, 16)
 	_, _ = rand.Read(tokBytes)
 	token := hex.EncodeToString(tokBytes)
-	shaPrefix := strings.ToLower(strings.TrimSpace(body.SHA256))
-	if len(shaPrefix) > 12 {
-		shaPrefix = shaPrefix[:12]
-	} else if shaPrefix == "" {
+	shaPrefix := sanitizeHexPrefix(body.SHA256, 12)
+	if shaPrefix == "" {
 		shaPrefix = token[:12]
 	}
-	objectKey := fmt.Sprintf("%s/%s/%s_%s", body.ProjectID, runID, shaPrefix, filename)
+	objectKey := fmt.Sprintf("%s/%s/%s_%s", projectID, runID, shaPrefix, filename)
 	ttl := 2 * time.Hour
 	expiresAt := time.Now().UTC().Add(ttl)
 
@@ -917,11 +1057,14 @@ func (s *Server) handleNodePresignArtifact(w http.ResponseWriter, r *http.Reques
 			writeErr(w, http.StatusInternalServerError, err.Error())
 			return
 		}
-		s.recordPendingUpload(token, pendingUpload{
-			RunID: runID, ProjectID: body.ProjectID, Kind: body.Kind, Filename: filename,
+		if !s.recordPendingUpload(token, pendingUpload{
+			NodeID: node.ID, RunID: runID, ProjectID: projectID, Kind: body.Kind, Filename: filename,
 			MediaType: mediaType, ObjectKey: objectKey, Mode: "single",
 			ExpectedSZ: body.SizeBytes, SHA256: strings.ToLower(strings.TrimSpace(body.SHA256)), ExpiresAt: expiresAt,
-		})
+		}) {
+			writeErr(w, http.StatusTooManyRequests, "too many pending uploads")
+			return
+		}
 		writeJSON(w, http.StatusOK, map[string]any{
 			"mode":           "single",
 			"artifact_token": token,
@@ -956,11 +1099,15 @@ func (s *Server) handleNodePresignArtifact(w http.ResponseWriter, r *http.Reques
 		}
 		partURLs = append(partURLs, partURLSpec{PartNumber: i, PutURL: u})
 	}
-	s.recordPendingUpload(token, pendingUpload{
-		RunID: runID, ProjectID: body.ProjectID, Kind: body.Kind, Filename: filename,
+	if !s.recordPendingUpload(token, pendingUpload{
+		NodeID: node.ID, RunID: runID, ProjectID: projectID, Kind: body.Kind, Filename: filename,
 		MediaType: mediaType, ObjectKey: objectKey, Mode: "multipart", UploadID: uploadID,
 		ExpectedSZ: body.SizeBytes, SHA256: strings.ToLower(strings.TrimSpace(body.SHA256)), ExpiresAt: expiresAt,
-	})
+	}) {
+		_ = s.cfg.S3.AbortMultipartUpload(r.Context(), objectKey, uploadID)
+		writeErr(w, http.StatusTooManyRequests, "too many pending uploads")
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"mode":            "multipart",
 		"artifact_token":  token,
@@ -972,12 +1119,15 @@ func (s *Server) handleNodePresignArtifact(w http.ResponseWriter, r *http.Reques
 	})
 }
 
-func (s *Server) handleNodeCommitArtifact(w http.ResponseWriter, r *http.Request, _ domain.Node) {
+func (s *Server) handleNodeCommitArtifact(w http.ResponseWriter, r *http.Request, node domain.Node) {
 	if s.cfg.S3 == nil {
 		writeErr(w, http.StatusServiceUnavailable, "object storage not configured")
 		return
 	}
-	runID := r.PathValue("id")
+	runID, _, ok := s.requireOwnedRun(w, r, node)
+	if !ok {
+		return
+	}
 	var body struct {
 		ArtifactToken string                  `json:"artifact_token"`
 		Parts         []storage.CompletedPart `json:"parts"`
@@ -988,13 +1138,15 @@ func (s *Server) handleNodeCommitArtifact(w http.ResponseWriter, r *http.Request
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	pend, ok := s.popPendingUpload(strings.TrimSpace(body.ArtifactToken))
-	if !ok || pend.RunID != runID || time.Now().UTC().After(pend.ExpiresAt) {
+	token := strings.TrimSpace(body.ArtifactToken)
+	pend, ok := s.peekPendingUpload(token)
+	if !ok || pend.RunID != runID || pend.NodeID != node.ID || time.Now().UTC().After(pend.ExpiresAt) {
 		writeErr(w, http.StatusBadRequest, "invalid or expired artifact_token")
 		return
 	}
 	if pend.Mode == "multipart" {
 		if err := s.cfg.S3.CompleteMultipartUpload(r.Context(), pend.ObjectKey, pend.UploadID, body.Parts); err != nil {
+			// Retain pending entry so client can retry commit or cleanly invoke /abort.
 			writeErr(w, http.StatusBadGateway, err.Error())
 			return
 		}
@@ -1023,12 +1175,17 @@ func (s *Server) handleNodeCommitArtifact(w http.ResponseWriter, r *http.Request
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	s.deletePendingUpload(token)
 	writeJSON(w, http.StatusCreated, art)
 }
 
-func (s *Server) handleNodeAbortArtifact(w http.ResponseWriter, r *http.Request, _ domain.Node) {
+func (s *Server) handleNodeAbortArtifact(w http.ResponseWriter, r *http.Request, node domain.Node) {
 	if s.cfg.S3 == nil {
 		writeErr(w, http.StatusServiceUnavailable, "object storage not configured")
+		return
+	}
+	runID, _, ok := s.requireOwnedRun(w, r, node)
+	if !ok {
 		return
 	}
 	var body struct {
@@ -1038,33 +1195,67 @@ func (s *Server) handleNodeAbortArtifact(w http.ResponseWriter, r *http.Request,
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	pend, ok := s.popPendingUpload(strings.TrimSpace(body.ArtifactToken))
+	token := strings.TrimSpace(body.ArtifactToken)
+	pend, ok := s.popOwnedPendingUpload(token, runID, node.ID)
 	if ok && pend.Mode == "multipart" && pend.UploadID != "" {
 		_ = s.cfg.S3.AbortMultipartUpload(r.Context(), pend.ObjectKey, pend.UploadID)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"aborted": true})
 }
 
-func (s *Server) recordPendingUpload(token string, u pendingUpload) {
+func (s *Server) recordPendingUpload(token string, u pendingUpload) bool {
 	s.uploadMu.Lock()
-	defer s.uploadMu.Unlock()
 	now := time.Now().UTC()
+	var expiredMultipart []pendingUpload
 	for k, v := range s.uploads {
 		if now.After(v.ExpiresAt) {
+			if v.Mode == "multipart" && v.UploadID != "" {
+				expiredMultipart = append(expiredMultipart, v)
+			}
 			delete(s.uploads, k)
 		}
 	}
+	if len(s.uploads) >= maxPendingUploads {
+		s.uploadMu.Unlock()
+		return false
+	}
 	s.uploads[token] = u
+	s.uploadMu.Unlock()
+
+	if s.cfg.S3 != nil && len(expiredMultipart) > 0 {
+		go func(items []pendingUpload) {
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			for _, item := range items {
+				_ = s.cfg.S3.AbortMultipartUpload(ctx, item.ObjectKey, item.UploadID)
+			}
+		}(expiredMultipart)
+	}
+	return true
 }
 
-func (s *Server) popPendingUpload(token string) (pendingUpload, bool) {
+func (s *Server) peekPendingUpload(token string) (pendingUpload, bool) {
 	s.uploadMu.Lock()
 	defer s.uploadMu.Unlock()
 	u, ok := s.uploads[token]
-	if ok {
-		delete(s.uploads, token)
-	}
 	return u, ok
+}
+
+func (s *Server) deletePendingUpload(token string) {
+	s.uploadMu.Lock()
+	defer s.uploadMu.Unlock()
+	delete(s.uploads, token)
+}
+
+func (s *Server) popOwnedPendingUpload(token, runID, nodeID string) (pendingUpload, bool) {
+	s.uploadMu.Lock()
+	defer s.uploadMu.Unlock()
+	u, ok := s.uploads[token]
+	if ok && u.RunID == runID && u.NodeID == nodeID {
+		delete(s.uploads, token)
+		return u, true
+	}
+	return pendingUpload{}, false
 }
 
 func (s *Server) handleNodeCompleteRun(w http.ResponseWriter, r *http.Request, node domain.Node) {
@@ -1111,6 +1302,10 @@ func (s *Server) handleNodeCompleteRun(w http.ResponseWriter, r *http.Request, n
 	})
 	if errors.Is(err, store.ErrNotFound) {
 		writeErr(w, http.StatusNotFound, "run not found")
+		return
+	}
+	if errors.Is(err, store.ErrConflict) {
+		writeErr(w, http.StatusConflict, err.Error())
 		return
 	}
 	if err != nil {
@@ -1163,4 +1358,70 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 
 func writeErr(w http.ResponseWriter, status int, msg string) {
 	writeJSON(w, status, map[string]string{"error": msg})
+}
+
+func safePathWithin(baseDir, target string) (string, error) {
+	baseAbs, err := filepath.Abs(filepath.Clean(baseDir))
+	if err != nil {
+		return "", err
+	}
+	targetAbs, err := filepath.Abs(filepath.Clean(target))
+	if err != nil {
+		return "", err
+	}
+	rel, err := filepath.Rel(baseAbs, targetAbs)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", errors.New("path escapes artifact root")
+	}
+	return targetAbs, nil
+}
+
+func sanitizeArtifactFilename(raw string) string {
+	s := strings.TrimSpace(raw)
+	s = strings.ReplaceAll(s, `\`, "/")
+	base := filepath.Base(s)
+	if base == "" || base == "." || base == ".." || base == "/" || strings.ContainsAny(base, "\r\n\x00") {
+		return ""
+	}
+	return base
+}
+
+func sanitizeHexPrefix(raw string, maxLen int) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(strings.TrimSpace(raw)) {
+		if (r >= '0' && r <= '9') || (r >= 'a' && r <= 'f') {
+			b.WriteRune(r)
+			if b.Len() >= maxLen {
+				break
+			}
+		}
+	}
+	return b.String()
+}
+
+func isSafeInlineMediaType(mt string) bool {
+	base := strings.ToLower(strings.TrimSpace(strings.Split(mt, ";")[0]))
+	switch base {
+	case "image/png", "image/jpeg", "image/webp", "image/gif",
+		"video/mp4", "video/webm",
+		"audio/mpeg", "audio/ogg", "audio/wav", "audio/mp4":
+		return true
+	default:
+		return false
+	}
+}
+
+func isSafeExternalURL(raw string) bool {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.Host == "" {
+		return false
+	}
+	if strings.EqualFold(u.Scheme, "https") {
+		return true
+	}
+	if strings.EqualFold(u.Scheme, "http") {
+		h := strings.ToLower(u.Hostname())
+		return h == "127.0.0.1" || h == "localhost"
+	}
+	return false
 }

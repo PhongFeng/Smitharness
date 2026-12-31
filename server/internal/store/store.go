@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -27,6 +28,7 @@ var migrationsFS embed.FS
 var (
 	ErrNotFound = errors.New("not found")
 	ErrConflict = errors.New("conflict")
+	validSlugRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
 )
 
 const (
@@ -36,9 +38,11 @@ const (
 
 // Store manages PostgreSQL state and live run event fan-out.
 type Store struct {
-	pool   *pgxpool.Pool
-	mu     sync.RWMutex
-	subs   map[string]map[chan domain.RunEvent]struct{}
+	pool     *pgxpool.Pool
+	mu       sync.RWMutex
+	subs     map[string]map[chan domain.RunEvent]struct{}
+	reapMu   sync.Mutex
+	lastReap time.Time
 }
 
 func Open(ctx context.Context, databaseURL string) (*Store, error) {
@@ -274,46 +278,6 @@ func (s *Store) ListNodes(ctx context.Context) ([]domain.Node, error) {
 	return out, rows.Err()
 }
 
-// ---------- Public Overview ----------
-
-func (s *Store) GetPublicOverview(ctx context.Context) (domain.PublicOverview, error) {
-	var ov domain.PublicOverview
-	ov.RecentBuilds = make([]domain.PublicBuildSummary, 0)
-
-	nodes, err := s.ListNodes(ctx)
-	if err != nil {
-		return ov, err
-	}
-	ov.TotalNodes = len(nodes)
-	for _, n := range nodes {
-		if n.Online {
-			ov.OnlineNodes++
-		}
-	}
-	if err := s.pool.QueryRow(ctx, `SELECT COUNT(*) FROM projects`).Scan(&ov.ProjectCount); err != nil {
-		return ov, err
-	}
-	rows, err := s.pool.Query(ctx, `
-		SELECT b.id, p.name, p.slug, p.phase, b.overall_score, b.passed, b.created_at
-		FROM builds b
-		JOIN projects p ON p.id = b.project_id
-		ORDER BY b.created_at DESC
-		LIMIT 10
-	`)
-	if err != nil {
-		return ov, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var item domain.PublicBuildSummary
-		if err := rows.Scan(&item.BuildID, &item.ProjectName, &item.ProjectSlug, &item.Phase, &item.OverallScore, &item.Passed, &item.CreatedAt); err != nil {
-			return ov, err
-		}
-		ov.RecentBuilds = append(ov.RecentBuilds, item)
-	}
-	return ov, rows.Err()
-}
-
 // ---------- Projects ----------
 
 type CreateProjectInput struct {
@@ -372,6 +336,9 @@ func (s *Store) CreateProject(ctx context.Context, in CreateProjectInput) (domai
 	name := strings.TrimSpace(in.Name)
 	if slug == "" || name == "" {
 		return domain.Project{}, nil, errors.New("slug and name required")
+	}
+	if !validSlugRe.MatchString(slug) {
+		return domain.Project{}, nil, errors.New("slug must match ^[a-z0-9][a-z0-9-]{0,62}$")
 	}
 	engine := domain.NormalizeEngineID(string(in.Engine))
 	if in.Engine != "" && !domain.ValidEngineID(in.Engine) {
@@ -493,21 +460,6 @@ func (s *Store) GetProject(ctx context.Context, idOrSlug string) (domain.Project
 	return p, err
 }
 
-func (s *Store) UpdateProjectSync(ctx context.Context, projectID, repoURL, mainSHA, memoryMD string, phase domain.LifecyclePhase, bootstrapped *bool, docs json.RawMessage) error {
-	_, err := s.pool.Exec(ctx, `
-		UPDATE projects
-		SET repo_url = CASE WHEN $2 <> '' THEN $2 ELSE repo_url END,
-		    main_sha = CASE WHEN $3 <> '' THEN $3 ELSE main_sha END,
-		    memory_md = CASE WHEN $4 <> '' THEN $4 ELSE memory_md END,
-		    phase = CASE WHEN $5 <> '' THEN $5 ELSE phase END,
-		    bootstrapped = COALESCE($6, bootstrapped),
-		    docs_snapshot = CASE WHEN $7::jsonb <> '{}'::jsonb THEN $7::jsonb ELSE docs_snapshot END,
-		    updated_at = NOW()
-		WHERE id = $1
-	`, projectID, repoURL, mainSHA, memoryMD, string(phase), bootstrapped, string(defaultJSON(docs, "{}")))
-	return err
-}
-
 // ---------- Milestones & Planning ----------
 
 type CreateMilestoneInput struct {
@@ -606,20 +558,6 @@ func (s *Store) ListMilestones(ctx context.Context, projectID string) ([]domain.
 	return out, rows.Err()
 }
 
-func (s *Store) GetMilestone(ctx context.Context, id string) (domain.Milestone, error) {
-	var m domain.Milestone
-	var refsRaw, draftRaw []byte
-	err := s.pool.QueryRow(ctx, `
-		SELECT id, project_id, title, phase, goal, ref_assets, status, plan_draft, planner_agent, created_at, updated_at
-		FROM milestones WHERE id=$1
-	`, id).Scan(&m.ID, &m.ProjectID, &m.Title, &m.Phase, &m.Goal, &refsRaw, &m.Status, &draftRaw, &m.PlannerAgent, &m.CreatedAt, &m.UpdatedAt)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return domain.Milestone{}, ErrNotFound
-	}
-	m.References, m.PlanDraft = refsRaw, draftRaw
-	return m, err
-}
-
 type PlannedTaskSpec struct {
 	Key                string            `json:"key"`
 	Title              string            `json:"title"`
@@ -714,22 +652,74 @@ func (s *Store) ApproveMilestone(ctx context.Context, milestoneID string, specs 
 		}
 	}
 
-	// Map logical keys to real task IDs.
+	// Map logical keys to real task IDs and validate DAG uniqueness, references, and acyclicity.
 	keyToID := make(map[string]string, len(specs))
+	normKeys := make([]string, len(specs))
 	for i, sp := range specs {
-		k := sp.Key
+		k := strings.TrimSpace(sp.Key)
 		if k == "" {
 			k = fmt.Sprintf("step-%d", i+1)
 		}
+		if _, dup := keyToID[k]; dup {
+			return nil, fmt.Errorf("duplicate task key: %s", k)
+		}
+		normKeys[i] = k
 		keyToID[k] = newID("task")
+	}
+
+	// Validate depends_on references and detect cycles via Kahn's algorithm.
+	inDegree := make(map[string]int, len(specs))
+	adj := make(map[string][]string, len(specs))
+	for _, k := range normKeys {
+		inDegree[k] = 0
+	}
+	for i, sp := range specs {
+		k := normKeys[i]
+		seenDep := make(map[string]struct{}, len(sp.DependsOnKeys))
+		for _, dk := range sp.DependsOnKeys {
+			dk = strings.TrimSpace(dk)
+			if dk == "" {
+				continue
+			}
+			if dk == k {
+				return nil, fmt.Errorf("task %q cannot depend on itself", k)
+			}
+			if _, ok := keyToID[dk]; !ok {
+				return nil, fmt.Errorf("task %q depends on unknown task key %q", k, dk)
+			}
+			if _, dup := seenDep[dk]; dup {
+				continue
+			}
+			seenDep[dk] = struct{}{}
+			adj[dk] = append(adj[dk], k)
+			inDegree[k]++
+		}
+	}
+	queue := make([]string, 0, len(specs))
+	for _, k := range normKeys {
+		if inDegree[k] == 0 {
+			queue = append(queue, k)
+		}
+	}
+	visited := 0
+	for len(queue) > 0 {
+		cur := queue[0]
+		queue = queue[1:]
+		visited++
+		for _, nxt := range adj[cur] {
+			inDegree[nxt]--
+			if inDegree[nxt] == 0 {
+				queue = append(queue, nxt)
+			}
+		}
+	}
+	if visited != len(specs) {
+		return nil, errors.New("task dependency graph contains a cycle")
 	}
 
 	created := make([]domain.Task, 0, len(specs))
 	for i, sp := range specs {
-		k := sp.Key
-		if k == "" {
-			k = fmt.Sprintf("step-%d", i+1)
-		}
+		k := normKeys[i]
 		tID := keyToID[k]
 		kind := sp.Kind
 		if !domain.ValidTaskKind(kind) {
@@ -744,9 +734,14 @@ func (s *Store) ApproveMilestone(ctx context.Context, milestoneID string, specs 
 			ag = domain.AgentCodex
 		}
 		depIDs := make([]string, 0, len(sp.DependsOnKeys))
+		seenDepID := make(map[string]struct{}, len(sp.DependsOnKeys))
 		for _, dk := range sp.DependsOnKeys {
+			dk = strings.TrimSpace(dk)
 			if target, ok := keyToID[dk]; ok && target != tID {
-				depIDs = append(depIDs, target)
+				if _, dup := seenDepID[target]; !dup {
+					seenDepID[target] = struct{}{}
+					depIDs = append(depIDs, target)
+				}
 			}
 		}
 		initStatus := domain.TaskPending
@@ -782,7 +777,9 @@ func (s *Store) ApproveMilestone(ctx context.Context, milestoneID string, specs 
 		return nil, err
 	}
 	if domain.ValidLifecyclePhase(msPhase) {
-		_, _ = tx.Exec(ctx, `UPDATE projects SET phase=$2, updated_at=NOW() WHERE id=$1`, projectID, msPhase)
+		if _, err := tx.Exec(ctx, `UPDATE projects SET phase=$2, updated_at=NOW() WHERE id=$1`, projectID, msPhase); err != nil {
+			return nil, err
+		}
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, err
@@ -798,8 +795,8 @@ func (s *Store) ListTasks(ctx context.Context, projectID, milestoneID string) ([
 	if milestoneID != "" {
 		rows, err = s.pool.Query(ctx, `
 			SELECT id, project_id, COALESCE(milestone_id,''), sequence, title, kind, discipline, agent, required_platform, instructions, acceptance_criteria, depends_on, status, base_sha, commit_sha, merged_sha, attempt_count, max_attempts, error_summary, payload, created_at, updated_at
-			FROM tasks WHERE milestone_id=$1 ORDER BY sequence ASC, created_at ASC
-		`, milestoneID)
+			FROM tasks WHERE project_id=$1 AND milestone_id=$2 ORDER BY sequence ASC, created_at ASC
+		`, projectID, milestoneID)
 	} else {
 		rows, err = s.pool.Query(ctx, `
 			SELECT id, project_id, COALESCE(milestone_id,''), sequence, title, kind, discipline, agent, required_platform, instructions, acceptance_criteria, depends_on, status, base_sha, commit_sha, merged_sha, attempt_count, max_attempts, error_summary, payload, created_at, updated_at
@@ -831,6 +828,16 @@ func (s *Store) ListTasks(ctx context.Context, projectID, milestoneID string) ([
 func (s *Store) EnqueueVerifyTask(ctx context.Context, projectID, milestoneID, targetPlatform string) (domain.Task, error) {
 	var msParam any
 	if milestoneID != "" {
+		var msProj string
+		if err := s.pool.QueryRow(ctx, `SELECT project_id FROM milestones WHERE id=$1`, milestoneID).Scan(&msProj); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return domain.Task{}, ErrNotFound
+			}
+			return domain.Task{}, err
+		}
+		if msProj != projectID {
+			return domain.Task{}, errors.New("milestone does not belong to project")
+		}
 		msParam = milestoneID
 	}
 	var projEngine domain.EngineID
@@ -909,9 +916,13 @@ func (s *Store) RetryTask(ctx context.Context, taskID string) (domain.Task, erro
 		return domain.Task{}, err
 	}
 	if t.Kind == domain.TaskPlan && t.MilestoneID != "" {
-		_, _ = tx.Exec(ctx, `UPDATE milestones SET status='planning', updated_at=NOW() WHERE id=$1 AND status='draft'`, t.MilestoneID)
+		if _, err := tx.Exec(ctx, `UPDATE milestones SET status='planning', updated_at=NOW() WHERE id=$1 AND status='draft'`, t.MilestoneID); err != nil {
+			return domain.Task{}, err
+		}
 	}
-	_, _ = tx.Exec(ctx, `INSERT INTO task_events(task_id, from_status, to_status, reason) VALUES($1,$2,'queued','operator_retry')`, taskID, from)
+	if _, err := tx.Exec(ctx, `INSERT INTO task_events(task_id, from_status, to_status, reason) VALUES($1,$2,'queued','operator_retry')`, taskID, from); err != nil {
+		return domain.Task{}, err
+	}
 	_ = json.Unmarshal(accRaw, &t.AcceptanceCriteria)
 	_ = json.Unmarshal(depRaw, &t.DependsOn)
 	t.Payload = payRaw
@@ -925,7 +936,44 @@ type ClaimedJob struct {
 	Milestone *domain.Milestone  `json:"milestone,omitempty"`
 }
 
-// ReapExpiredLeases marks stale runs timed_out and requeues retryable tasks.
+// GetRunOwnership verifies a run belongs to the authenticated node and returns the authoritative project ID and run status.
+func (s *Store) GetRunOwnership(ctx context.Context, runID, nodeID string) (string, domain.RunStatus, error) {
+	var projectID string
+	var status domain.RunStatus
+	err := s.pool.QueryRow(ctx, `
+		SELECT t.project_id, r.status
+		FROM runs r
+		JOIN tasks t ON t.id = r.task_id
+		WHERE r.id=$1 AND r.node_id=$2
+	`, runID, nodeID).Scan(&projectID, &status)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", "", ErrNotFound
+	}
+	return projectID, status, err
+}
+
+// GetRunStatus returns the current status of a run.
+func (s *Store) GetRunStatus(ctx context.Context, runID string) (domain.RunStatus, error) {
+	var status domain.RunStatus
+	err := s.pool.QueryRow(ctx, `SELECT status FROM runs WHERE id=$1`, runID).Scan(&status)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", ErrNotFound
+	}
+	return status, err
+}
+
+func (s *Store) reapIfDue(ctx context.Context) {
+	s.reapMu.Lock()
+	if time.Since(s.lastReap) < 10*time.Second {
+		s.reapMu.Unlock()
+		return
+	}
+	s.lastReap = time.Now()
+	s.reapMu.Unlock()
+	_ = s.ReapExpiredLeases(ctx)
+}
+
+// ReapExpiredLeases marks stale runs timed_out, requeues retryable tasks, and prunes expired play tickets.
 func (s *Store) ReapExpiredLeases(ctx context.Context) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -935,7 +983,10 @@ func (s *Store) ReapExpiredLeases(ctx context.Context) error {
 
 	rows, err := tx.Query(ctx, `
 		UPDATE runs
-		SET status='timed_out', finished_at=NOW(), summary='lease expired'
+		SET status='timed_out',
+		    finished_at=NOW(),
+		    duration_ms=GREATEST(0, (EXTRACT(EPOCH FROM (NOW() - started_at)) * 1000)::bigint),
+		    summary='lease expired'
 		WHERE status='running' AND lease_until < NOW()
 		RETURNING task_id
 	`)
@@ -964,16 +1015,23 @@ func (s *Store) ReapExpiredLeases(ctx context.Context) error {
 			nextStatus = domain.TaskFailed
 		}
 		if statemachine.CanTransitionTask(status, nextStatus) {
-			_, _ = tx.Exec(ctx, `UPDATE tasks SET status=$2, error_summary='node lease expired', updated_at=NOW() WHERE id=$1`, tid, nextStatus)
-			_, _ = tx.Exec(ctx, `INSERT INTO task_events(task_id, from_status, to_status, reason) VALUES($1,$2,$3,'lease_expired')`, tid, status, nextStatus)
+			if _, err := tx.Exec(ctx, `UPDATE tasks SET status=$2, error_summary='node lease expired', updated_at=NOW() WHERE id=$1`, tid, nextStatus); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `INSERT INTO task_events(task_id, from_status, to_status, reason) VALUES($1,$2,$3,'lease_expired')`, tid, status, nextStatus); err != nil {
+				return err
+			}
 		}
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM play_tickets WHERE expires_at < NOW()`); err != nil {
+		return err
 	}
 	return tx.Commit(ctx)
 }
 
-// ClaimNextTask atomically leases the highest-priority queued task that matches the claiming node's engine capabilities.
+// ClaimNextTask atomically leases the highest-priority queued task that matches the claiming node's engine & platform capabilities.
 func (s *Store) ClaimNextTask(ctx context.Context, nodeID string) (*ClaimedJob, error) {
-	_ = s.ReapExpiredLeases(ctx)
+	s.reapIfDue(ctx)
 
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -988,6 +1046,7 @@ func (s *Store) ClaimNextTask(ctx context.Context, nodeID string) (*ClaimedJob, 
 	}
 	supportedEngines := domain.SupportedEngines(nodeCaps)
 	supportedPairs := domain.SupportedEnginePlatforms(nodeCaps)
+	hasBlender := strings.TrimSpace(nodeCaps.BlenderVersion) != ""
 
 	var t domain.Task
 	var accRaw, depRaw, payRaw []byte
@@ -996,24 +1055,26 @@ func (s *Store) ClaimNextTask(ctx context.Context, nodeID string) (*ClaimedJob, 
 		FROM tasks t
 		JOIN projects p ON p.id = t.project_id
 		WHERE t.status='queued'
+		  AND (t.required_platform = '' OR (p.engine || ':' || t.required_platform) = ANY($2::text[]))
 		  AND (
 			t.kind IN ('plan', 'reflect')
-			OR (t.kind = 'execute' AND t.discipline IN ('product', 'blender_3d', 'audio'))
-			OR (
-				p.engine = ANY($1::text[])
-				AND (t.required_platform = '' OR (p.engine || ':' || t.required_platform) = ANY($2::text[]))
-			)
+			OR (t.kind = 'execute' AND t.discipline IN ('product', 'audio'))
+			OR (t.kind = 'execute' AND t.discipline = 'blender_3d' AND $3::boolean)
+			OR p.engine = ANY($1::text[])
 		  )
 		ORDER BY CASE t.kind WHEN 'bootstrap' THEN 0 WHEN 'plan' THEN 1 WHEN 'execute' THEN 2 WHEN 'verify' THEN 3 ELSE 4 END, t.created_at ASC
 		FOR UPDATE OF t SKIP LOCKED
 		LIMIT 1
-	`, supportedEngines, supportedPairs).Scan(&t.ID, &t.ProjectID, &t.MilestoneID, &t.Sequence, &t.Title, &t.Kind, &t.Discipline, &t.Agent, &t.RequiredPlatform,
+	`, supportedEngines, supportedPairs, hasBlender).Scan(&t.ID, &t.ProjectID, &t.MilestoneID, &t.Sequence, &t.Title, &t.Kind, &t.Discipline, &t.Agent, &t.RequiredPlatform,
 		&t.Instructions, &accRaw, &depRaw, &t.Status, &t.BaseSHA, &t.CommitSHA, &t.MergedSHA,
 		&t.AttemptCount, &t.MaxAttempts, &t.ErrorSummary, &payRaw, &t.CreatedAt, &t.UpdatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
+		return nil, err
+	}
+	if err := statemachine.ValidateTaskTransition(t.Status, domain.TaskRunning); err != nil {
 		return nil, err
 	}
 	_ = json.Unmarshal(accRaw, &t.AcceptanceCriteria)
@@ -1025,7 +1086,9 @@ func (s *Store) ClaimNextTask(ctx context.Context, nodeID string) (*ClaimedJob, 
 	if _, err := tx.Exec(ctx, `UPDATE tasks SET status='running', attempt_count=$2, updated_at=NOW() WHERE id=$1`, t.ID, t.AttemptCount); err != nil {
 		return nil, err
 	}
-	_, _ = tx.Exec(ctx, `INSERT INTO task_events(task_id, from_status, to_status, reason) VALUES($1,'queued','running',$2)`, t.ID, "claimed_by_"+nodeID)
+	if _, err := tx.Exec(ctx, `INSERT INTO task_events(task_id, from_status, to_status, reason) VALUES($1,'queued','running',$2)`, t.ID, "claimed_by_"+nodeID); err != nil {
+		return nil, err
+	}
 
 	runID := newID("run")
 	leaseUntil := time.Now().Add(DefaultLeaseTTL)
@@ -1191,13 +1254,29 @@ func (s *Store) CompleteRun(ctx context.Context, runID, nodeID string, in Comple
 	defer func() { _ = tx.Rollback(ctx) }()
 
 	var taskID string
+	var runStatus domain.RunStatus
 	var startedAt time.Time
-	err = tx.QueryRow(ctx, `SELECT task_id, started_at FROM runs WHERE id=$1 AND node_id=$2 FOR UPDATE`, runID, nodeID).Scan(&taskID, &startedAt)
+	err = tx.QueryRow(ctx, `SELECT task_id, status, started_at FROM runs WHERE id=$1 AND node_id=$2 FOR UPDATE`, runID, nodeID).Scan(&taskID, &runStatus, &startedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrNotFound
 	}
 	if err != nil {
 		return err
+	}
+	if runStatus != domain.RunRunning {
+		return fmt.Errorf("%w: run %s is already %s", ErrConflict, runID, runStatus)
+	}
+
+	// Lock parent milestone first (when present) to guarantee a deadlock-free lock order before locking tasks.
+	var peekMilestoneID string
+	if err := tx.QueryRow(ctx, `SELECT COALESCE(milestone_id,'') FROM tasks WHERE id=$1`, taskID).Scan(&peekMilestoneID); err != nil {
+		return err
+	}
+	var currentMsStatus domain.MilestoneStatus
+	if peekMilestoneID != "" {
+		if err := tx.QueryRow(ctx, `SELECT status FROM milestones WHERE id=$1 FOR UPDATE`, peekMilestoneID).Scan(&currentMsStatus); err != nil {
+			return err
+		}
 	}
 
 	durationMs := time.Since(startedAt).Milliseconds()
@@ -1249,7 +1328,9 @@ func (s *Store) CompleteRun(ctx context.Context, runID, nodeID string, in Comple
 	`, taskID, nextTaskStatus, in.BaseSHA, in.CommitSHA, in.MergedSHA, errSummary); err != nil {
 		return err
 	}
-	_, _ = tx.Exec(ctx, `INSERT INTO task_events(task_id, from_status, to_status, reason) VALUES($1,$2,$3,$4)`, taskID, fromStatus, nextTaskStatus, in.Summary)
+	if _, err := tx.Exec(ctx, `INSERT INTO task_events(task_id, from_status, to_status, reason) VALUES($1,$2,$3,$4)`, taskID, fromStatus, nextTaskStatus, in.Summary); err != nil {
+		return err
+	}
 
 	// Update project metadata if provided.
 	var bootstrapped *bool
@@ -1257,7 +1338,7 @@ func (s *Store) CompleteRun(ctx context.Context, runID, nodeID string, in Comple
 		v := true
 		bootstrapped = &v
 	}
-	_, _ = tx.Exec(ctx, `
+	if _, err := tx.Exec(ctx, `
 		UPDATE projects
 		SET repo_url = CASE WHEN $2<>'' THEN $2 ELSE repo_url END,
 		    main_sha = CASE WHEN $3<>'' THEN $3 ELSE main_sha END,
@@ -1266,14 +1347,20 @@ func (s *Store) CompleteRun(ctx context.Context, runID, nodeID string, in Comple
 		    docs_snapshot = CASE WHEN $6::jsonb <> '{}'::jsonb THEN $6::jsonb ELSE docs_snapshot END,
 		    updated_at = NOW()
 		WHERE id=$1
-	`, projectID, in.RepoURL, in.MergedSHA, in.MemoryMD, bootstrapped, string(defaultJSON(in.DocsSnapshot, "{}")))
+	`, projectID, in.RepoURL, in.MergedSHA, in.MemoryMD, bootstrapped, string(defaultJSON(in.DocsSnapshot, "{}"))); err != nil {
+		return err
+	}
 
 	// Handle Plan task completion -> move milestone to awaiting_approval.
 	if kind == domain.TaskPlan && milestoneID != "" {
 		if in.Status == domain.RunSucceeded {
-			_, _ = tx.Exec(ctx, `UPDATE milestones SET status='awaiting_approval', plan_draft=$2, updated_at=NOW() WHERE id=$1`, milestoneID, defaultJSON(in.PlanDraft, "{}"))
+			if _, err := tx.Exec(ctx, `UPDATE milestones SET status='awaiting_approval', plan_draft=$2, updated_at=NOW() WHERE id=$1`, milestoneID, defaultJSON(in.PlanDraft, "{}")); err != nil {
+				return err
+			}
 		} else {
-			_, _ = tx.Exec(ctx, `UPDATE milestones SET status='draft', updated_at=NOW() WHERE id=$1`, milestoneID)
+			if _, err := tx.Exec(ctx, `UPDATE milestones SET status='draft', updated_at=NOW() WHERE id=$1`, milestoneID); err != nil {
+				return err
+			}
 		}
 	}
 
@@ -1298,23 +1385,29 @@ func (s *Store) CompleteRun(ctx context.Context, runID, nodeID string, in Comple
 		if err != nil {
 			return err
 		}
-		if milestoneID != "" && in.Status == domain.RunSucceeded {
-			_, _ = tx.Exec(ctx, `UPDATE milestones SET status='ready_for_review', updated_at=NOW() WHERE id=$1`, milestoneID)
+		if milestoneID != "" && in.Status == domain.RunSucceeded && statemachine.CanTransitionMilestone(currentMsStatus, domain.MilestoneReadyForReview) {
+			if _, err := tx.Exec(ctx, `UPDATE milestones SET status='ready_for_review', updated_at=NOW() WHERE id=$1`, milestoneID); err != nil {
+				return err
+			}
 		}
 	}
 
 	// Record distilled lessons & skill evolution proposals.
 	for _, l := range in.Lessons {
-		_, _ = tx.Exec(ctx, `
+		if _, err := tx.Exec(ctx, `
 			INSERT INTO lessons(id, project_id, discipline, agent, symptom, root_cause, resolution, check_rule)
 			VALUES($1,$2,$3,$4,$5,$6,$7,$8)
-		`, newID("les"), projectID, l.Discipline, l.Agent, l.Symptom, l.RootCause, l.Resolution, l.CheckRule)
+		`, newID("les"), projectID, l.Discipline, l.Agent, l.Symptom, l.RootCause, l.Resolution, l.CheckRule); err != nil {
+			return err
+		}
 	}
 	for _, prop := range in.Proposals {
-		_, _ = tx.Exec(ctx, `
+		if _, err := tx.Exec(ctx, `
 			INSERT INTO evolution_proposals(id, project_id, skill_name, from_version, to_version, rationale, diff_patch, eval_summary, status)
 			VALUES($1,$2,$3,$4,$5,$6,$7,$8,'pending')
-		`, newID("evo"), projectID, prop.SkillName, prop.FromVersion, prop.ToVersion, prop.Rationale, prop.DiffPatch, defaultJSON(prop.EvalSummary, "{}"))
+		`, newID("evo"), projectID, prop.SkillName, prop.FromVersion, prop.ToVersion, prop.Rationale, prop.DiffPatch, defaultJSON(prop.EvalSummary, "{}")); err != nil {
+			return err
+		}
 	}
 
 	// Unlock downstream pending tasks in the same milestone whose dependencies are all done.
@@ -1328,7 +1421,7 @@ func (s *Store) CompleteRun(ctx context.Context, runID, nodeID string, in Comple
 }
 
 func unlockReadyTasksTx(ctx context.Context, tx pgx.Tx, milestoneID string) error {
-	rows, err := tx.Query(ctx, `SELECT id, status, depends_on FROM tasks WHERE milestone_id=$1 FOR UPDATE`, milestoneID)
+	rows, err := tx.Query(ctx, `SELECT id, status, depends_on FROM tasks WHERE milestone_id=$1 ORDER BY id ASC FOR UPDATE`, milestoneID)
 	if err != nil {
 		return err
 	}
@@ -1367,7 +1460,9 @@ func unlockReadyTasksTx(ctx context.Context, tx pgx.Tx, milestoneID string) erro
 			if _, err := tx.Exec(ctx, `UPDATE tasks SET status='queued', updated_at=NOW() WHERE id=$1`, r.id); err != nil {
 				return err
 			}
-			_, _ = tx.Exec(ctx, `INSERT INTO task_events(task_id, from_status, to_status, reason) VALUES($1,'pending','queued','dependencies_satisfied')`, r.id)
+			if _, err := tx.Exec(ctx, `INSERT INTO task_events(task_id, from_status, to_status, reason) VALUES($1,'pending','queued','dependencies_satisfied')`, r.id); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -1519,32 +1614,53 @@ func (s *Store) SubmitBuildFeedback(ctx context.Context, buildID string, rating 
 	}
 	if completeMilestone && milestoneID == "" {
 		_ = tx.QueryRow(ctx, `
-			SELECT id FROM milestones WHERE project_id=$1 AND status IN ('active','verifying','planning','awaiting_approval')
+			SELECT id FROM milestones WHERE project_id=$1 AND status IN ('ready_for_review','active','verifying','planning','awaiting_approval')
 			ORDER BY created_at DESC LIMIT 1
 		`, projectID).Scan(&milestoneID)
 		if milestoneID != "" {
-			_, _ = tx.Exec(ctx, `UPDATE builds SET milestone_id=$2 WHERE id=$1 AND milestone_id IS NULL`, buildID, milestoneID)
+			if _, err := tx.Exec(ctx, `UPDATE builds SET milestone_id=$2 WHERE id=$1 AND milestone_id IS NULL`, buildID, milestoneID); err != nil {
+				return nil, err
+			}
 		}
 	}
 	if completeMilestone && milestoneID != "" {
-		_, _ = tx.Exec(ctx, `UPDATE milestones SET status='completed', updated_at=NOW() WHERE id=$1`, milestoneID)
-		rows, qerr := tx.Query(ctx, `
-			UPDATE tasks
-			SET status='cancelled', error_summary=CASE WHEN error_summary='' THEN 'cancelled on milestone completion' ELSE error_summary END, updated_at=NOW()
-			WHERE milestone_id=$1 AND status IN ('pending','queued')
-			RETURNING id
-		`, milestoneID)
-		if qerr == nil {
-			var cancelled []string
-			for rows.Next() {
-				var cid string
-				if rows.Scan(&cid) == nil {
-					cancelled = append(cancelled, cid)
-				}
+		var msStatus domain.MilestoneStatus
+		if err := tx.QueryRow(ctx, `SELECT status FROM milestones WHERE id=$1 FOR UPDATE`, milestoneID).Scan(&msStatus); err != nil {
+			return nil, err
+		}
+		if msStatus != domain.MilestoneArchived {
+			if _, err := tx.Exec(ctx, `UPDATE milestones SET status='completed', updated_at=NOW() WHERE id=$1`, milestoneID); err != nil {
+				return nil, err
 			}
-			rows.Close()
-			for _, cid := range cancelled {
-				_, _ = tx.Exec(ctx, `INSERT INTO task_events(task_id, from_status, to_status, reason) VALUES($1,'pending','cancelled','milestone_completed')`, cid)
+		}
+		type cancelledTask struct {
+			id   string
+			from domain.TaskStatus
+		}
+		rows, err := tx.Query(ctx, `SELECT id, status FROM tasks WHERE milestone_id=$1 AND status IN ('pending','queued') ORDER BY id ASC FOR UPDATE`, milestoneID)
+		if err != nil {
+			return nil, err
+		}
+		var cancelled []cancelledTask
+		for rows.Next() {
+			var ct cancelledTask
+			if err := rows.Scan(&ct.id, &ct.from); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			cancelled = append(cancelled, ct)
+		}
+		rows.Close()
+		for _, ct := range cancelled {
+			if _, err := tx.Exec(ctx, `
+				UPDATE tasks
+				SET status='cancelled', error_summary=CASE WHEN error_summary='' THEN 'cancelled on milestone completion' ELSE error_summary END, updated_at=NOW()
+				WHERE id=$1
+			`, ct.id); err != nil {
+				return nil, err
+			}
+			if _, err := tx.Exec(ctx, `INSERT INTO task_events(task_id, from_status, to_status, reason) VALUES($1,$2,'cancelled','milestone_completed')`, ct.id, ct.from); err != nil {
+				return nil, err
 			}
 		}
 	}

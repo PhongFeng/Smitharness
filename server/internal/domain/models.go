@@ -228,13 +228,16 @@ func NodeSupportsEngine(caps NodeCapabilities, engine EngineID) bool {
 		return ok && ec.Available
 	}
 	// Backward compatibility: legacy compute nodes only reported godot_version and only execute Godot tasks.
-	return eng == EngineGodot
+	return eng == EngineGodot && strings.TrimSpace(caps.GodotVersion) != ""
 }
 
 // SupportedEngines returns the list of engine IDs that the compute node can currently execute.
 func SupportedEngines(caps NodeCapabilities) []string {
 	if len(caps.Engines) == 0 {
-		return []string{string(EngineGodot)}
+		if strings.TrimSpace(caps.GodotVersion) != "" {
+			return []string{string(EngineGodot)}
+		}
+		return []string{}
 	}
 	out := make([]string, 0, len(caps.Engines))
 	for _, eng := range []EngineID{EngineGodot, EngineSmitharness, EngineUnreal} {
@@ -248,7 +251,10 @@ func SupportedEngines(caps NodeCapabilities) []string {
 // SupportedEnginePlatforms returns normalized "<engine>:<platform>" pairs supported by the node.
 func SupportedEnginePlatforms(caps NodeCapabilities) []string {
 	if len(caps.Engines) == 0 {
-		return []string{string(EngineGodot) + ":web"}
+		if strings.TrimSpace(caps.GodotVersion) != "" {
+			return []string{string(EngineGodot) + ":web"}
+		}
+		return []string{}
 	}
 	out := make([]string, 0, 8)
 	for _, eng := range []EngineID{EngineGodot, EngineSmitharness, EngineUnreal} {
@@ -486,22 +492,4 @@ type BenchmarkRow struct {
 	SucceededRuns int        `json:"succeeded_runs"`
 	PassRate      float64    `json:"pass_rate"`
 	AvgDurationMs int64      `json:"avg_duration_ms"`
-}
-
-// PublicOverview is safe to display to unauthenticated visitors.
-type PublicOverview struct {
-	OnlineNodes   int                   `json:"online_nodes"`
-	TotalNodes    int                   `json:"total_nodes"`
-	ProjectCount  int                   `json:"project_count"`
-	RecentBuilds  []PublicBuildSummary  `json:"recent_builds"`
-}
-
-type PublicBuildSummary struct {
-	BuildID      string    `json:"build_id"`
-	ProjectName  string    `json:"project_name"`
-	ProjectSlug  string    `json:"project_slug"`
-	Phase        LifecyclePhase `json:"phase"`
-	OverallScore float64   `json:"overall_score"`
-	Passed       bool      `json:"passed"`
-	CreatedAt    time.Time `json:"created_at"`
 }

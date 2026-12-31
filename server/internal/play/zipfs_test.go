@@ -48,8 +48,22 @@ func TestServeZipFile(t *testing.T) {
 	if !strings.Contains(rec.Header().Get("Content-Type"), "text/html") {
 		t.Fatalf("unexpected content type: %s", rec.Header().Get("Content-Type"))
 	}
-	if !strings.Contains(rec.Header().Get("Content-Security-Policy"), "wasm-unsafe-eval") {
-		t.Fatalf("expected wasm CSP, got: %s", rec.Header().Get("Content-Security-Policy"))
+	csp := rec.Header().Get("Content-Security-Policy")
+	if !strings.Contains(csp, "wasm-unsafe-eval") || !strings.Contains(csp, "sandbox allow-scripts allow-pointer-lock") || strings.Contains(csp, "allow-same-origin") {
+		t.Fatalf("expected opaque-origin wasm CSP sandbox, got: %s", csp)
+	}
+	if rec.Header().Get("Access-Control-Allow-Origin") != "*" {
+		t.Fatalf("expected ACAO * for opaque-origin asset fetches, got: %s", rec.Header().Get("Access-Control-Allow-Origin"))
+	}
+	if rec.Header().Get("Content-Length") == "" {
+		t.Fatalf("expected Content-Length header")
+	}
+
+	// HEAD request returns headers without body
+	headRec := httptest.NewRecorder()
+	ServeZipFile(headRec, httptest.NewRequest(http.MethodHead, "/play/tok/game.wasm", nil), zipPath, "game.wasm")
+	if headRec.Code != http.StatusOK || headRec.Body.Len() != 0 || headRec.Header().Get("Content-Type") != "application/wasm" {
+		t.Fatalf("HEAD failed: code=%d len=%d ct=%s", headRec.Code, headRec.Body.Len(), headRec.Header().Get("Content-Type"))
 	}
 
 	// WASM MIME type

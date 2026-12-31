@@ -42,7 +42,7 @@ func main() {
 	}
 	defer st.Close()
 
-	// Background lease reaper every 30s
+	// Background lease reaper & expired play ticket pruner every 30s
 	go func() {
 		ticker := time.NewTicker(30 * time.Second)
 		defer ticker.Stop()
@@ -51,7 +51,9 @@ func main() {
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
-				_ = st.ReapExpiredLeases(ctx)
+				if err := st.ReapExpiredLeases(ctx); err != nil {
+					log.Printf("reap expired leases error: %v", err)
+				}
 			}
 		}
 	}()
@@ -84,6 +86,7 @@ func main() {
 		Addr:              listen,
 		Handler:           api,
 		ReadHeaderTimeout: 15 * time.Second,
+		IdleTimeout:       60 * time.Second,
 	}
 
 	go func() {

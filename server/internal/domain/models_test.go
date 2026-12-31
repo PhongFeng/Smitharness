@@ -46,6 +46,11 @@ func TestEngineIDAndDisciplines(t *testing.T) {
 }
 
 func TestNodeSupportsEngineAndLegacyFallback(t *testing.T) {
+	empty := NodeCapabilities{}
+	if NodeSupportsEngine(empty, EngineGodot) || len(SupportedEngines(empty)) != 0 || len(SupportedEnginePlatforms(empty)) != 0 {
+		t.Fatalf("uninitialized node with empty capabilities must not claim engine tasks")
+	}
+
 	legacy := NodeCapabilities{GodotVersion: "4.8.0"}
 	if !NodeSupportsEngine(legacy, EngineGodot) {
 		t.Fatalf("legacy node should support godot")
