@@ -96,4 +96,33 @@ describe('Unified 2D & 3D Rapier WASM Physics', () => {
 
     game.dispose();
   });
+
+  it('preserves physics offset on teleport in both 2D and 3D', async () => {
+    const game = await createHeadlessGame({
+      config: { name: 'Off3D', slug: 'off-3d', space: '3d', gravity: [0, 0, 0] },
+      world: {
+        id: 'off',
+        entities: [
+          {
+            id: 'hero',
+            transform: { position: [0, 0, 0], rotationDeg: [0, 0, 0], scale: [1, 1, 1] },
+            physics: {
+              bodyType: 'dynamic',
+              offset: [0, 0.9, 0],
+              mass: 2.5,
+              collider: { shape: 'capsule', halfHeight: 0.5, radius: 0.4 },
+              lockRotation: true,
+            },
+          },
+        ],
+      },
+    });
+    game.world.teleport('hero', [4, 2, -3]);
+    game.step(2);
+    const p = game.world.getEntity('hero')!.transform.position;
+    expect(p[0]).toBeCloseTo(4, 3);
+    expect(p[1]).toBeCloseTo(2, 3);
+    expect(p[2]).toBeCloseTo(-3, 3);
+    game.dispose();
+  });
 });

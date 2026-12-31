@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import type { AssetManifest, EntitySpec, Vec3, VisualComponent } from '../schema/index.js';
 import type { EntityRecord, World } from '../core/world.js';
 import { degToRad } from '../core/transform.js';
@@ -7,12 +8,23 @@ import type { DebugOverlayMode, RenderStats, SceneRenderer } from './types.js';
 
 interface EntityRenderNode {
   object: THREE.Object3D;
+  ownsResources: boolean;
   mixer?: THREE.AnimationMixer;
   clips?: Map<string, THREE.AnimationAction>;
   activeClip?: string;
   atlasTimer?: number;
+  atlasClip?: string;
   atlasTexture?: THREE.Texture;
   debugMesh?: THREE.LineSegments;
+}
+
+function parseColorHex(hex: string): { color: THREE.Color; opacity: number; transparent: boolean } {
+  const m8 = /^#([0-9a-fA-F]{6})([0-9a-fA-F]{2})$/.exec(hex.trim());
+  if (m8) {
+    const opacity = parseInt(m8[2]!, 16) / 255;
+    return { color: new THREE.Color(`#${m8[1]!}`), opacity, transparent: opacity < 1 };
+  }
+  return { color: new THREE.Color(hex), opacity: 1, transparent: false };
 }
 
 export class ThreeRenderer implements SceneRenderer {
@@ -27,6 +39,8 @@ export class ThreeRenderer implements SceneRenderer {
   private gltfLoader = new GLTFLoader();
   private textureCache = new Map<string, THREE.Texture>();
   private gltfCache = new Map<string, Promise<THREE.Group>>();
+  private gltfResolved = new Map<string, THREE.Group>();
+  private disposed = false;
   private width = 1280;
   private height = 720;
   private lastFrameMs = 0;
@@ -145,7 +159,7 @@ export class ThreeRenderer implements SceneRenderer {
     for (const entity of world.allEntities()) {
       aliveIds.add(entity.id);
       let node = this.nodes.get(entity.id);
-      if (!node && entity.visual) {
+      if (!node && (entity.visual || entity.physics)) {
         node = this.createEntityNode(entity, world);
         this.nodes.set(entity.id, node);
         this.scene.add(node.object);
@@ -175,6 +189,18 @@ export class ThreeRenderer implements SceneRenderer {
         node.object.quaternion.copy(this.camera.quaternion);
       }
 
+      if (entity.visual?.kind === 'mesh' && node.clips && entity.visual.clip && entity.visual.clip !== node.activeClip) {
+        const nextAction = node.clips.get(entity.visual.clip);
+        if (nextAction) {
+          const prevAction = node.activeClip ? node.clips.get(node.activeClip) : undefined;
+          prevAction?.fadeOut(0.15);
+          nextAction.reset();
+          nextAction.setLoop(entity.visual.loop ? THREE.LoopRepeat : THREE.LoopOnce, Infinity);
+          nextAction.fadeIn(0.15).play();
+          node.activeClip = entity.visual.clip;
+        }
+      }
+
       if (node.mixer && dtSec > 0) {
         node.mixer.update(dtSec);
       }
@@ -197,8 +223,15 @@ export class ThreeRenderer implements SceneRenderer {
     for (const [id, node] of this.nodes.entries()) {
       if (!aliveIds.has(id)) {
         this.scene.remove(node.object);
-        if (node.debugMesh) this.debugGroup.remove(node.debugMesh);
-        this.disposeObject(node.object);
+        if (node.debugMesh) {
+          this.debugGroup.remove(node.debugMesh);
+          this.disposeObject(node.debugMesh);
+        }
+        node.mixer?.stopAllAction();
+        node.atlasTexture?.dispose();
+        if (node.ownsResources) {
+          this.disposeObject(node.object);
+        }
         this.nodes.delete(id);
       }
     }
@@ -217,104 +250,124 @@ export class ThreeRenderer implements SceneRenderer {
   }
 
   private createEntityNode(entity: EntityRecord, world: World): EntityRenderNode {
-    const visual = entity.visual!;
+    const visual = entity.visual;
     const root = new THREE.Group();
     root.name = entity.id;
-    const node: EntityRenderNode = { object: root };
+    const node: EntityRenderNode = { object: root, ownsResources: true };
 
-    switch (visual.kind) {
-      case 'primitive3d': {
-        const geom = this.makePrimitiveGeometry(visual);
-        const mat = new THREE.MeshStandardMaterial({
-          color: new THREE.Color(visual.color),
-          roughness: visual.roughness,
-          metalness: visual.metalness,
-        });
-        const mesh = new THREE.Mesh(geom, mat);
-        mesh.castShadow = visual.castShadow;
-        mesh.receiveShadow = visual.receiveShadow;
-        if (visual.shape === 'plane') {
-          mesh.rotation.x = -Math.PI / 2;
-        }
-        root.add(mesh);
-        break;
-      }
-      case 'shape2d': {
-        const geom =
-          visual.shape === 'circle'
-            ? new THREE.CircleGeometry(Math.max(visual.size[0], visual.size[1]) * 0.5, 24)
-            : new THREE.PlaneGeometry(visual.size[0], visual.size[1]);
-        const mat = new THREE.MeshBasicMaterial({
-          color: new THREE.Color(visual.color),
-          side: THREE.DoubleSide,
-        });
-        root.add(new THREE.Mesh(geom, mat));
-        break;
-      }
-      case 'sprite': {
-        const spec = this.assets.sprites[visual.spriteId];
-        const tex = spec ? this.loadTexture(spec.path, spec.pixelArt || world.config.pixelArt) : null;
-        const geom = new THREE.PlaneGeometry(visual.size[0], visual.size[1]);
-        const mat = new THREE.MeshBasicMaterial({
-          map: tex,
-          color: new THREE.Color(visual.color),
-          transparent: true,
-          side: THREE.DoubleSide,
-        });
-        const mesh = new THREE.Mesh(geom, mat);
-        if (visual.flipX) mesh.scale.x = -1;
-        if (visual.flipY) mesh.scale.y = -1;
-        root.add(mesh);
-        break;
-      }
-      case 'spriteAnimator': {
-        const atlas = this.assets.atlases[visual.atlasId];
-        const tex = atlas ? this.loadTexture(atlas.path, atlas.pixelArt || world.config.pixelArt).clone() : null;
-        if (tex && atlas) {
-          tex.needsUpdate = true;
-          tex.repeat.set(1 / atlas.columns, 1 / atlas.rows);
-          node.atlasTexture = tex;
-          node.atlasTimer = 0;
-        }
-        const geom = new THREE.PlaneGeometry(visual.size[0], visual.size[1]);
-        const mat = new THREE.MeshBasicMaterial({
-          map: tex,
-          color: new THREE.Color(visual.color),
-          transparent: true,
-          side: THREE.DoubleSide,
-        });
-        const mesh = new THREE.Mesh(geom, mat);
-        if (visual.flipX) mesh.scale.x = -1;
-        root.add(mesh);
-        break;
-      }
-      case 'tilemap': {
-        const half = visual.tileSize * 0.5;
-        const tileGeom = new THREE.PlaneGeometry(visual.tileSize, visual.tileSize);
-        const matCache = new Map<string, THREE.MeshBasicMaterial>();
-        for (let r = 0; r < visual.height; r++) {
-          for (let c = 0; c < visual.width; c++) {
-            const tileVal = visual.tiles[r * visual.width + c] ?? 0;
-            if (tileVal === 0) continue;
-            const hex = visual.palette[String(tileVal)] ?? '#475569';
-            let mat = matCache.get(hex);
-            if (!mat) {
-              mat = new THREE.MeshBasicMaterial({ color: new THREE.Color(hex), side: THREE.DoubleSide });
-              matCache.set(hex, mat);
-            }
-            const tile = new THREE.Mesh(tileGeom, mat);
-            tile.position.set(c * visual.tileSize + half, -r * visual.tileSize - half, 0);
-            root.add(tile);
+    if (visual) {
+      switch (visual.kind) {
+        case 'primitive3d': {
+          const geom = this.makePrimitiveGeometry(visual);
+          const col = parseColorHex(visual.color);
+          const mat = new THREE.MeshStandardMaterial({
+            color: col.color,
+            opacity: col.opacity,
+            transparent: col.transparent,
+            roughness: visual.roughness,
+            metalness: visual.metalness,
+          });
+          const mesh = new THREE.Mesh(geom, mat);
+          mesh.castShadow = visual.castShadow;
+          mesh.receiveShadow = visual.receiveShadow;
+          if (visual.shape === 'plane') {
+            mesh.rotation.x = -Math.PI / 2;
           }
+          root.add(mesh);
+          break;
         }
-        break;
-      }
-      case 'mesh': {
-        const modelSpec = this.assets.models[visual.modelId];
-        if (modelSpec) {
-          void this.attachGlbModel(modelSpec.path, visual, root, node);
+        case 'shape2d': {
+          const geom =
+            visual.shape === 'circle'
+              ? new THREE.CircleGeometry(Math.max(visual.size[0], visual.size[1]) * 0.5, 24)
+              : new THREE.PlaneGeometry(visual.size[0], visual.size[1]);
+          const col = parseColorHex(visual.color);
+          const mat = new THREE.MeshBasicMaterial({
+            color: col.color,
+            opacity: col.opacity,
+            transparent: col.transparent,
+            side: THREE.DoubleSide,
+          });
+          root.add(new THREE.Mesh(geom, mat));
+          break;
         }
-        break;
+        case 'sprite': {
+          const spec = this.assets.sprites[visual.spriteId];
+          const tex = spec ? this.loadTexture(spec.path, spec.pixelArt || world.config.pixelArt) : null;
+          const col = parseColorHex(visual.color);
+          const geom = new THREE.PlaneGeometry(visual.size[0], visual.size[1]);
+          const mat = new THREE.MeshBasicMaterial({
+            map: tex,
+            color: col.color,
+            opacity: col.opacity,
+            transparent: true,
+            side: THREE.DoubleSide,
+          });
+          const mesh = new THREE.Mesh(geom, mat);
+          if (visual.flipX) mesh.scale.x = -1;
+          if (visual.flipY) mesh.scale.y = -1;
+          root.add(mesh);
+          break;
+        }
+        case 'spriteAnimator': {
+          const atlas = this.assets.atlases[visual.atlasId];
+          const tex = atlas ? this.loadTexture(atlas.path, atlas.pixelArt || world.config.pixelArt).clone() : null;
+          if (tex && atlas) {
+            tex.needsUpdate = true;
+            tex.repeat.set(1 / atlas.columns, 1 / atlas.rows);
+            node.atlasTexture = tex;
+            node.atlasTimer = 0;
+            node.atlasClip = visual.clip;
+          }
+          const col = parseColorHex(visual.color);
+          const geom = new THREE.PlaneGeometry(visual.size[0], visual.size[1]);
+          const mat = new THREE.MeshBasicMaterial({
+            map: tex,
+            color: col.color,
+            opacity: col.opacity,
+            transparent: true,
+            side: THREE.DoubleSide,
+          });
+          const mesh = new THREE.Mesh(geom, mat);
+          if (visual.flipX) mesh.scale.x = -1;
+          root.add(mesh);
+          break;
+        }
+        case 'tilemap': {
+          const half = visual.tileSize * 0.5;
+          const tileGeom = new THREE.PlaneGeometry(visual.tileSize, visual.tileSize);
+          const matCache = new Map<string, THREE.MeshBasicMaterial>();
+          for (let r = 0; r < visual.height; r++) {
+            for (let c = 0; c < visual.width; c++) {
+              const tileVal = visual.tiles[r * visual.width + c] ?? 0;
+              if (tileVal === 0) continue;
+              const hex = visual.palette[String(tileVal)] ?? '#475569';
+              let mat = matCache.get(hex);
+              if (!mat) {
+                const col = parseColorHex(hex);
+                mat = new THREE.MeshBasicMaterial({
+                  color: col.color,
+                  opacity: col.opacity,
+                  transparent: col.transparent,
+                  side: THREE.DoubleSide,
+                });
+                matCache.set(hex, mat);
+              }
+              const tile = new THREE.Mesh(tileGeom, mat);
+              tile.position.set(c * visual.tileSize + half, -r * visual.tileSize - half, 0);
+              root.add(tile);
+            }
+          }
+          break;
+        }
+        case 'mesh': {
+          node.ownsResources = false;
+          const modelSpec = this.assets.models[visual.modelId];
+          if (modelSpec) {
+            void this.attachGlbModel(entity.id, modelSpec.path, visual, root, node);
+          }
+          break;
+        }
       }
     }
 
@@ -326,6 +379,7 @@ export class ThreeRenderer implements SceneRenderer {
   }
 
   private async attachGlbModel(
+    entityId: string,
     path: string,
     visual: Extract<VisualComponent, { kind: 'mesh' }>,
     root: THREE.Group,
@@ -338,6 +392,7 @@ export class ThreeRenderer implements SceneRenderer {
           path,
           (gltf) => {
             gltf.scene.userData['__animations'] = gltf.animations;
+            this.gltfResolved.set(path, gltf.scene);
             resolve(gltf.scene);
           },
           undefined,
@@ -348,7 +403,10 @@ export class ThreeRenderer implements SceneRenderer {
     }
     try {
       const template = await promise;
-      const cloned = template.clone(true);
+      if (this.disposed || this.nodes.get(entityId) !== node) {
+        return;
+      }
+      const cloned = SkeletonUtils.clone(template);
       cloned.traverse((obj) => {
         if (obj instanceof THREE.Mesh) {
           obj.castShadow = visual.castShadow;
@@ -373,11 +431,15 @@ export class ThreeRenderer implements SceneRenderer {
         }
       }
     } catch {
+      if (this.disposed || this.nodes.get(entityId) !== node) {
+        return;
+      }
       // Fallback wireframe box if asset URL fails to load in browser
       const fallback = new THREE.Mesh(
         new THREE.BoxGeometry(1, 1, 1),
         new THREE.MeshStandardMaterial({ color: '#f43f5e', wireframe: true }),
       );
+      node.ownsResources = true;
       root.add(fallback);
     }
   }
@@ -390,6 +452,10 @@ export class ThreeRenderer implements SceneRenderer {
     const atlas = this.assets.atlases[visual.atlasId];
     const clip = atlas?.clips[visual.clip];
     if (!atlas || !clip || !node.atlasTexture) return;
+    if (node.atlasClip !== visual.clip) {
+      node.atlasClip = visual.clip;
+      node.atlasTimer = 0;
+    }
     node.atlasTimer = (node.atlasTimer ?? 0) + dtSec;
     const rawIndex = Math.floor(node.atlasTimer * clip.fps);
     const frameIndex = clip.loop
@@ -506,8 +572,11 @@ export class ThreeRenderer implements SceneRenderer {
     let minY = Infinity;
     let maxX = -Infinity;
     let maxY = -Infinity;
+    let visibleCorners = 0;
     for (const c of corners) {
       c.project(this.camera);
+      if (c.z < -1 || c.z > 1) continue;
+      visibleCorners += 1;
       const sx = (c.x * 0.5 + 0.5) * this.width;
       const sy = (-c.y * 0.5 + 0.5) * this.height;
       minX = Math.min(minX, sx);
@@ -515,7 +584,7 @@ export class ThreeRenderer implements SceneRenderer {
       maxX = Math.max(maxX, sx);
       maxY = Math.max(maxY, sy);
     }
-    if (!Number.isFinite(minX)) return undefined;
+    if (visibleCorners === 0 || !Number.isFinite(minX)) return undefined;
     return [
       Math.round(minX),
       Math.round(minY),
@@ -556,12 +625,22 @@ export class ThreeRenderer implements SceneRenderer {
   }
 
   dispose(): void {
+    this.disposed = true;
     this.resizeObserver?.disconnect();
     for (const node of this.nodes.values()) {
-      this.disposeObject(node.object);
+      node.mixer?.stopAllAction();
+      node.atlasTexture?.dispose();
+      if (node.ownsResources) {
+        this.disposeObject(node.object);
+      }
       if (node.debugMesh) this.disposeObject(node.debugMesh);
     }
     this.nodes.clear();
+    for (const tpl of this.gltfResolved.values()) {
+      this.disposeObject(tpl);
+    }
+    this.gltfResolved.clear();
+    this.gltfCache.clear();
     for (const tex of this.textureCache.values()) {
       tex.dispose();
     }

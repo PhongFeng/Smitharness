@@ -85,8 +85,16 @@ export async function mountGame(opts: MountGameOptions): Promise<GameApp> {
   const onKeyUp = (e: KeyboardEvent) => {
     world.input.releaseKey(e.code);
   };
+  const onBlur = () => {
+    world.input.reset();
+  };
+  const onVisibility = () => {
+    if (document.hidden) world.input.reset();
+  };
   window.addEventListener('keydown', onKeyDown);
   window.addEventListener('keyup', onKeyUp);
+  window.addEventListener('blur', onBlur);
+  document.addEventListener('visibilitychange', onVisibility);
 
   let rafId = 0;
   let running = false;
@@ -125,6 +133,9 @@ export async function mountGame(opts: MountGameOptions): Promise<GameApp> {
     stop();
     window.removeEventListener('keydown', onKeyDown);
     window.removeEventListener('keyup', onKeyUp);
+    window.removeEventListener('blur', onBlur);
+    document.removeEventListener('visibilitychange', onVisibility);
+    inspector.detachFromWindow();
     ui.unmount();
     audio.dispose();
     renderer.dispose();

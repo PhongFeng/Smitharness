@@ -114,7 +114,9 @@ export class EngineInspector implements EngineInspectorAPI {
     const ok = this.ui?.clickById(uiId) ?? false;
     if (ok) {
       this.world.stepFixed();
+      this.renderer.syncWorld(this.world, 0);
       this.ui?.sync(this.world);
+      this.renderer.render(this.world);
     }
     return ok;
   }
@@ -122,6 +124,15 @@ export class EngineInspector implements EngineInspectorAPI {
   attachToWindow(): void {
     if (typeof window !== 'undefined') {
       (window as unknown as Record<string, unknown>)['__SMITHARNESS_ENGINE__'] = this;
+    }
+  }
+
+  detachFromWindow(): void {
+    if (typeof window !== 'undefined') {
+      const win = window as unknown as Record<string, unknown>;
+      if (win['__SMITHARNESS_ENGINE__'] === this) {
+        delete win['__SMITHARNESS_ENGINE__'];
+      }
     }
   }
 }

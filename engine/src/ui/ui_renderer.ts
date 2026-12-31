@@ -10,12 +10,24 @@ export interface UIRectSnapshot {
   rect: [number, number, number, number];
 }
 
+const UNITLESS_CSS_PROPS = new Set([
+  'opacity',
+  'zIndex',
+  'flex',
+  'flexGrow',
+  'flexShrink',
+  'fontWeight',
+  'lineHeight',
+  'order',
+  'aspectRatio',
+]);
+
 function resolveBinding(state: Record<string, unknown>, path?: string): unknown {
   if (!path) return undefined;
   const parts = path.split('.');
   let cur: unknown = state;
   for (const part of parts) {
-    if (cur && typeof cur === 'object' && part in (cur as Record<string, unknown>)) {
+    if (cur && typeof cur === 'object' && Object.prototype.hasOwnProperty.call(cur, part)) {
       cur = (cur as Record<string, unknown>)[part];
     } else {
       return undefined;
@@ -72,7 +84,10 @@ export function collectUISnapshotHeadless(
 export class DeclarativeUIRenderer {
   private layer: HTMLDivElement | null = null;
   private screen: UIScreenSpec | null = null;
-  private elements = new Map<string, { el: HTMLElement; spec: UINodeSpec; barFill?: HTMLDivElement }>();
+  private elements = new Map<
+    string,
+    { el: HTMLElement; spec: UINodeSpec; defaultDisplay: string; barFill?: HTMLDivElement }
+  >();
 
   mount(container: HTMLElement, screen: UIScreenSpec, world: World): void {
     this.unmount();
@@ -163,9 +178,11 @@ export class DeclarativeUIRenderer {
     el.setAttribute('data-ui-id', spec.id);
     if (spec.style) {
       for (const [k, v] of Object.entries(spec.style)) {
-        (el.style as unknown as Record<string, string>)[k] = typeof v === 'number' ? `${v}px` : v;
+        (el.style as unknown as Record<string, string>)[k] =
+          typeof v === 'number' ? (UNITLESS_CSS_PROPS.has(k) ? String(v) : `${v}px`) : v;
       }
     }
+    const defaultDisplay = el.style.display;
 
     if (spec.children) {
       for (const child of spec.children) {
@@ -173,15 +190,15 @@ export class DeclarativeUIRenderer {
       }
     }
 
-    this.elements.set(spec.id, { el, spec, barFill });
+    this.elements.set(spec.id, { el, spec, defaultDisplay, barFill });
     return el;
   }
 
   sync(world: World): void {
     const state = world.gameState;
-    for (const { el, spec, barFill } of this.elements.values()) {
+    for (const { el, spec, defaultDisplay, barFill } of this.elements.values()) {
       const vis = evaluateVisibleWhen(state, spec.visibleWhen);
-      el.style.display = vis ? '' : 'none';
+      el.style.display = vis ? defaultDisplay : 'none';
       const bound = resolveBinding(state, spec.bind);
       if (spec.kind === 'bar' && barFill) {
         const cur = Number(bound ?? 0);
@@ -193,16 +210,25 @@ export class DeclarativeUIRenderer {
           spec.text !== undefined && bound !== undefined
             ? spec.text.replace('{value}', String(bound))
             : spec.text ?? (bound !== undefined ? String(bound) : '');
-        if (el.textContent !== text) {
+        if (el.children.length === 0 && el.textContent !== text) {
           el.textContent = text;
         }
       }
     }
   }
 
+  private isElementVisible(el: HTMLElement): boolean {
+    let cur: HTMLElement | null = el;
+    while (cur && cur !== this.layer) {
+      if (cur.style.display === 'none') return false;
+      cur = cur.parentElement;
+    }
+    return true;
+  }
+
   clickById(uiId: string): boolean {
     const entry = this.elements.get(uiId);
-    if (!entry || entry.el.style.display === 'none') return false;
+    if (!entry || !this.isElementVisible(entry.el)) return false;
     entry.el.click();
     return true;
   }

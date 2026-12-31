@@ -130,7 +130,7 @@ export function buildSmitharnessWebBundle(repoDir: string, outDir: string): Proj
   const webDir = path.join(absOut, 'web');
   const errors: string[] = [];
 
-  let maxBundleMb = 35;
+  let maxBundleMb = 25;
   const cfgPath = path.join(gameDir, 'engine.config.json');
   if (fs.existsSync(cfgPath)) {
     try {
@@ -138,6 +138,7 @@ export function buildSmitharnessWebBundle(repoDir: string, outDir: string): Proj
       maxBundleMb = cfg.budgets.maxBundleMb;
     } catch (err) {
       errors.push(`Invalid engine.config.json: ${err instanceof Error ? err.message : String(err)}`);
+      return { passed: false, zip_path: '', web_dir: webDir, bundle_mb: 0, file_count: 0, errors };
     }
   }
 

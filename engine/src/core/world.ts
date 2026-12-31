@@ -250,7 +250,7 @@ export class World {
     }
 
     this.tickCount += 1;
-    this.elapsedSec = Number((this.tickCount * dt).toFixed(6));
+    this.elapsedSec = Number((this.elapsedSec + dt).toFixed(6));
     this.input.endTick();
   }
 

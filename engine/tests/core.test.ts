@@ -77,4 +77,18 @@ describe('Smitharness Engine Core', () => {
     expect(() => w.stepFixed()).toThrow(/Non-finite transform/);
     w.dispose();
   });
+
+  it('caps EventBus queue size and accumulates elapsedSec across variable stepFixed dt', () => {
+    const cfg = EngineConfigSchema.parse({ name: 'BusCheck', slug: 'bus', space: '2d' });
+    const worldSpec = WorldSchema.parse({ id: 'main', entities: [] });
+    const w = new World({ config: cfg, worldSpec });
+    for (let i = 0; i < 700; i++) {
+      w.events.emit('ping', { i }, i);
+    }
+    expect(w.events.drain().length).toBeLessThanOrEqual(512);
+    w.stepFixed(0.05);
+    w.stepFixed(0.1);
+    expect(w.timeSec).toBeCloseTo(0.15, 6);
+    w.dispose();
+  });
 });

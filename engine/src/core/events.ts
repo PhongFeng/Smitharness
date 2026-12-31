@@ -7,6 +7,7 @@ export interface EngineEvent {
 export type EventListener = (event: EngineEvent) => void;
 
 export class EventBus {
+  private static readonly MAX_QUEUE = 512;
   private listeners = new Map<string, Set<EventListener>>();
   private queue: EngineEvent[] = [];
 
@@ -25,6 +26,9 @@ export class EventBus {
   emit(type: string, payload: Record<string, unknown> | undefined, tick: number): void {
     const ev: EngineEvent = { type, payload, tick };
     this.queue.push(ev);
+    if (this.queue.length > EventBus.MAX_QUEUE) {
+      this.queue.splice(0, this.queue.length - EventBus.MAX_QUEUE);
+    }
     const exact = this.listeners.get(type);
     if (exact) {
       for (const fn of exact) fn(ev);

@@ -108,6 +108,7 @@ export function checkSmitharnessProject(
   const issues: CheckIssue[] = [];
   let checkedFiles = 0;
   let space = '3d';
+  let parsedConfig: ReturnType<typeof EngineConfigSchema.parse> | null = null;
 
   const rel = (p: string) => path.relative(absRepo, p).replace(/\\/g, '/');
 
@@ -138,6 +139,7 @@ export function checkSmitharnessProject(
         });
       }
     } else {
+      parsedConfig = parsed.data;
       space = parsed.data.space;
     }
   }
@@ -291,15 +293,25 @@ export function checkSmitharnessProject(
             message: `Entity "${ent.id}" references missing prefab "${ent.prefab}"`,
           });
         }
-        validateVisualAndPhysicsLinks(ent.id, rel(fp), ent.visual, ent.physics, manifest, glbClipsByModel, issues);
+        const pf = ent.prefab ? prefabs.get(ent.prefab) : undefined;
+        validateVisualAndPhysicsLinks(
+          ent.id,
+          rel(fp),
+          ent.visual ?? pf?.visual,
+          ent.physics ?? pf?.physics,
+          manifest,
+          glbClipsByModel,
+          issues,
+        );
       }
     }
   } else {
     issues.push({ code: 'MISSING_WORLDS', file: 'game/worlds', message: 'game/worlds directory missing' });
   }
 
-  // 5. UI Screens
+  // 5. UI Screens (validate duplicate data-ui-id per screen, while pooling all valid IDs for qa_script checks)
   const uiIds = new Set<string>();
+  const uiScreenIds = new Set<string>();
   const uiDir = path.join(gameDir, 'ui');
   if (fs.existsSync(uiDir)) {
     for (const entry of fs.readdirSync(uiDir).filter((f) => f.endsWith('.json'))) {
@@ -318,11 +330,33 @@ export function checkSmitharnessProject(
         continue;
       }
       const screen: UIScreenSpec = parsed.data;
+      uiScreenIds.add(screen.id);
+      const screenIds = new Set<string>();
       const dupes: string[] = [];
-      collectUiIds(screen.root, uiIds, dupes);
+      collectUiIds(screen.root, screenIds, dupes);
+      for (const sid of screenIds) {
+        uiIds.add(sid);
+      }
       for (const d of dupes) {
         issues.push({ code: 'DUPLICATE_UI_ID', file: rel(fp), message: `Duplicate data-ui-id "${d}"` });
       }
+    }
+  }
+
+  if (parsedConfig) {
+    if (worlds.length > 0 && !worlds.some((w) => w.id === parsedConfig.initialWorld)) {
+      issues.push({
+        code: 'MISSING_INITIAL_WORLD',
+        file: rel(configPath),
+        message: `initialWorld "${parsedConfig.initialWorld}" not found in game/worlds/`,
+      });
+    }
+    if (parsedConfig.initialUi && !uiScreenIds.has(parsedConfig.initialUi)) {
+      issues.push({
+        code: 'MISSING_INITIAL_UI',
+        file: rel(configPath),
+        message: `initialUi "${parsedConfig.initialUi}" not found in game/ui/`,
+      });
     }
   }
 
@@ -358,7 +392,14 @@ export function checkSmitharnessProject(
   const tsconfigPath = path.join(gameDir, 'tsconfig.json');
   if (!options.skipTypecheck && fs.existsSync(tsconfigPath)) {
     const tscJs = findTscBinary(gameDir, absRepo);
-    if (tscJs) {
+    if (!tscJs) {
+      typecheckOk = false;
+      issues.push({
+        code: 'TS_MISSING',
+        file: 'game/tsconfig.json',
+        message: 'TypeScript compiler (tsc) not found in game/node_modules or engine/node_modules',
+      });
+    } else {
       const res = spawnSync(process.execPath, [tscJs, '--noEmit', '-p', tsconfigPath], {
         cwd: gameDir,
         encoding: 'utf-8',

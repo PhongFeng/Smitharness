@@ -8,7 +8,10 @@ let rapier2dReady: Promise<void> | null = null;
 
 export async function initRapier2D(): Promise<void> {
   if (!rapier2dReady) {
-    rapier2dReady = RAPIER.init();
+    rapier2dReady = RAPIER.init().catch((err) => {
+      rapier2dReady = null;
+      throw err;
+    });
   }
   await rapier2dReady;
 }
@@ -18,6 +21,7 @@ export class Rapier2DPhysicsWorld implements PhysicsWorld {
   private world: RAPIER.World;
   private eventQueue: RAPIER.EventQueue;
   private bodies = new Map<string, RAPIER.RigidBody>();
+  private entityOffsets = new Map<string, Vec3>();
   private colliderToEntity = new Map<number, string>();
   private entityColliders = new Map<string, number[]>();
   private collisions: CollisionEvent[] = [];
@@ -29,6 +33,7 @@ export class Rapier2DPhysicsWorld implements PhysicsWorld {
   }
 
   registerEntity(entity: EntityRecord): void {
+    if (this.disposed) return;
     // Support automatic solid tilemap colliders in 2D
     if (entity.visual?.kind === 'tilemap') {
       this.registerTilemapColliders(entity);
@@ -57,10 +62,14 @@ export class Rapier2DPhysicsWorld implements PhysicsWorld {
     colDesc.setSensor(phys.sensor);
     colDesc.setFriction(phys.friction);
     colDesc.setRestitution(phys.restitution);
+    if (phys.bodyType === 'dynamic' && phys.mass !== undefined && phys.mass > 0) {
+      colDesc.setMass(phys.mass);
+    }
     colDesc.setActiveEvents(RAPIER.ActiveEvents.COLLISION_EVENTS);
 
     const collider = this.world.createCollider(colDesc, body);
     this.bodies.set(entity.id, body);
+    this.entityOffsets.set(entity.id, [phys.offset[0], phys.offset[1], phys.offset[2]]);
     this.colliderToEntity.set(collider.handle, entity.id);
     this.entityColliders.set(entity.id, [collider.handle]);
   }
@@ -108,6 +117,7 @@ export class Rapier2DPhysicsWorld implements PhysicsWorld {
   }
 
   unregisterEntity(entityId: string): void {
+    if (this.disposed) return;
     const body = this.bodies.get(entityId);
     const handles = this.entityColliders.get(entityId) ?? [];
     for (const h of handles) {
@@ -121,22 +131,27 @@ export class Rapier2DPhysicsWorld implements PhysicsWorld {
       this.world.removeRigidBody(body);
       this.bodies.delete(entityId);
     }
+    this.entityOffsets.delete(entityId);
     this.entityColliders.delete(entityId);
   }
 
   setPosition(entityId: string, pos: Vec3): void {
+    if (this.disposed) return;
     const body = this.bodies.get(entityId);
     if (!body) return;
-    body.setTranslation({ x: pos[0], y: pos[1] }, true);
+    const off = this.entityOffsets.get(entityId) ?? [0, 0, 0];
+    body.setTranslation({ x: pos[0] + off[0], y: pos[1] + off[1] }, true);
   }
 
   setLinearVelocity(entityId: string, vel: Vec3): void {
+    if (this.disposed) return;
     const body = this.bodies.get(entityId);
     if (!body) return;
     body.setLinvel({ x: vel[0], y: vel[1] }, true);
   }
 
   syncKinematicToPhysics(entities: EntityRecord[]): void {
+    if (this.disposed) return;
     for (const e of entities) {
       if (e.physics?.bodyType !== 'kinematic') continue;
       const body = this.bodies.get(e.id);
@@ -145,10 +160,12 @@ export class Rapier2DPhysicsWorld implements PhysicsWorld {
         x: e.transform.position[0] + e.physics.offset[0],
         y: e.transform.position[1] + e.physics.offset[1],
       });
+      body.setNextKinematicRotation(degToRad(e.transform.rotationDeg[2]));
     }
   }
 
   step(dt: number): void {
+    if (this.disposed) return;
     this.world.timestep = dt;
     this.world.step(this.eventQueue);
     this.eventQueue.drainCollisionEvents((h1, h2, started) => {
@@ -163,6 +180,7 @@ export class Rapier2DPhysicsWorld implements PhysicsWorld {
   }
 
   syncPhysicsToEntities(entities: Map<string, EntityRecord>): void {
+    if (this.disposed) return;
     for (const [id, body] of this.bodies.entries()) {
       const rec = entities.get(id);
       if (!rec || !rec.physics || rec.physics.bodyType === 'static') continue;
@@ -179,6 +197,7 @@ export class Rapier2DPhysicsWorld implements PhysicsWorld {
   }
 
   raycast(origin: Vec3, direction: Vec3, maxToi: number, excludeEntityId?: string): RaycastHit | null {
+    if (this.disposed) return null;
     const ray = new RAPIER.Ray({ x: origin[0], y: origin[1] }, { x: direction[0], y: direction[1] });
     const excludeBody = excludeEntityId ? this.bodies.get(excludeEntityId) : undefined;
     const hit = this.world.castRay(ray, maxToi, true, undefined, undefined, undefined, excludeBody);
@@ -204,6 +223,7 @@ export class Rapier2DPhysicsWorld implements PhysicsWorld {
     this.eventQueue.free();
     this.world.free();
     this.bodies.clear();
+    this.entityOffsets.clear();
     this.colliderToEntity.clear();
     this.entityColliders.clear();
     this.collisions = [];
